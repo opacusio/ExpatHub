@@ -1,0 +1,25 @@
+# Секреты и окружение
+.env
+*.env
+!.env.example
+
+# Данные пользователей (не публикуем)
+orders.json
+bot/data/
+*.json.tmp
+
+# Логи и временные файлы
+logs/
+*.log
+nohup.out
+
+# Node
+node_modules/
+package-lock.json
+
+# Системное
+.DS_Store
+Thumbs.db
+
+# Артефакт деплоя site-deploy (генерируется, дублирует исходники)
+.zcode-site/

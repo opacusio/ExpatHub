@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ExpatHub — Нячанг</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #000000; --card: #1A1D21; --card2: #23262B; --sheet: #101214;
+    --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.14);
+    --text: #F2F4F7; --muted: #9BA1AB; --faint: #6A707A;
+    --blue: #3390EC; --blue2: #2E82D4; --blueSoft: rgba(51,144,236,.18);
+    --warn: #FFB454; --bad: #FF6B6B; --radius: 16px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { background: #000; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    max-width: 430px; margin: 0 auto; min-height: 100vh;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: rgba(51,144,236,.4); }
+  button, input, textarea { font-family: inherit; }
+
+  /* ---------- top bar (как в telebook: центр — имя приложения) ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    display: grid; grid-template-columns: 44px 1fr 44px; align-items: center;
+    height: 54px; padding: 0 10px;
+    background: rgba(0,0,0,.88); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+  .tb-logo {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: var(--blue); color: #fff; font-weight: 800; font-size: 14px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .tb-title { text-align: center; line-height: 1.15; }
+  .tb-title b { font-size: 15px; font-weight: 700; letter-spacing: .01em; }
+  .tb-title small { display: block; font-size: 10.5px; color: var(--faint); font-weight: 600; }
+  .tb-en {
+    justify-self: end; width: 34px; height: 30px; border-radius: 9px;
+    background: var(--card); color: var(--muted); font-size: 11px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; text-decoration: none;
+  }
+  .tb-en:active { background: var(--card2); }
+
+  /* ---------- splash (как логотип telebook) ---------- */
+  .splash { text-align: center; padding: 26px 20px 18px; }
+  .applogo {
+    width: 64px; height: 64px; border-radius: 19px; margin: 0 auto 12px;
+    background: var(--blue); box-shadow: 0 10px 30px rgba(51,144,236,.45);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 30px; font-weight: 800; color: #fff;
+  }
+  .appname { font-size: 19px; font-weight: 800; letter-spacing: .01em; }
+  .apptag { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
+  /* ---------- form rows (Travel date / Location) ---------- */
+  .formcard {
+    margin: 0 16px; background: var(--card); border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .frow {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 13px 16px; border-bottom: 1px solid var(--line);
+  }
+  .frow:last-of-type { border-bottom: none; }
+  .flbl { font-size: 14px; color: var(--muted); font-weight: 600; }
+  .fval { font-size: 14px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 6px; }
+  .fval .chev { color: var(--faint); font-size: 16px; line-height: 1; }
+  .fval input[type="date"] {
+    background: transparent; border: none; color: var(--text);
+    font-size: 14px; font-weight: 600; text-align: right; padding: 0; -webkit-appearance: none;
+  }
+  .fval input[type="date"]:focus { outline: none; }
+
+  .visa-result { display: none; padding: 14px 16px 4px; border-top: 1px solid var(--line); }
+  .visa-result.on { display: block; }
+  .visa-big { text-align: center; margin-bottom: 10px; }
+  .visa-big b { font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
+  .visa-big span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .bar { height: 5px; border-radius: 3px; background: var(--card2); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--blue); transition: width .5s ease; }
+  .bar i.warn { background: var(--warn); }
+  .bar i.bad { background: var(--bad); }
+
+  .msg { font-size: 12px; line-height: 1.5; color: var(--faint); padding: 10px 16px 0; }
+  .msg.warn { color: var(--warn); }
+  .msg.bad { color: var(--bad); }
+
+  .btn {
+    display: block; width: calc(100% - 32px); height: 48px; margin: 14px 16px 16px;
+    border: none; border-radius: 12px; background: var(--blue); color: #fff;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .btn:active { background: var(--blue2); }
+  .btn[disabled] { opacity: .6; }
+  .btn.dark { background: var(--card2); color: var(--text); }
+  .btn.dark:active { background: #2C3036; }
+  .btn.ghost { background: transparent; color: var(--muted); font-weight: 600; }
+  .btn.ghost:active { background: var(--card); }
+
+  /* ---------- hero photo card (USERS CHOICE) ---------- */
+  .herocard {
+    position: relative; margin: 14px 16px 0; height: 160px;
+    border-radius: var(--radius); overflow: hidden; cursor: pointer;
+  }
+  .herocard img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .herocard .shade {
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(0,0,0,0) 30%, rgba(0,0,0,.72) 100%);
+  }
+  .hero-txt { position: absolute; left: 16px; right: 16px; bottom: 12px; }
+  .hero-txt b { font-size: 21px; font-weight: 800; letter-spacing: .02em; text-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  .hero-txt span { display: block; font-size: 12px; color: rgba(255,255,255,.85); margin-top: 3px; }
+  .hero-chip {
+    position: absolute; top: 12px; left: 12px;
+    background: rgba(0,0,0,.55); backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,.22);
+    color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .12em;
+    padding: 5px 9px; border-radius: 8px;
+  }
+
+  /* ---------- section headers ---------- */
+  .sec {
+    margin: 22px 20px 10px; font-size: 11px; font-weight: 800;
+    letter-spacing: .14em; color: var(--faint);
+  }
+
+  /* ---------- список услуг (строки как отели в telebook) ---------- */
+  .svc-list { margin: 0 16px; background: #141619; border-radius: var(--radius); overflow: hidden; }
+  .svc {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px; border-bottom: 1px solid var(--line); cursor: pointer;
+  }
+  .svc:last-child { border-bottom: none; }
+  .svc:active { background: #1B1E22; }
+  .thumb {
+    position: relative; width: 62px; height: 62px; border-radius: 13px; flex: none;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+    font-size: 26px; background: linear-gradient(135deg, #23324A, #1A2130);
+  }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .svc-mid { flex: 1; min-width: 0; }
+  .svc-mid b { display: block; font-size: 15px; font-weight: 700; }
+  .svc-mid span {
+    display: block; font-size: 12px; color: var(--muted); margin-top: 3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .svc-right { text-align: right; flex: none; }
+  .svc-right b { display: block; font-size: 14px; font-weight: 700; white-space: nowrap; }
+  .svc-right small { display: block; font-size: 10.5px; color: var(--faint); margin-top: 2px; }
+  .svc-chev { color: var(--faint); font-size: 17px; flex: none; margin-left: 2px; }
+
+  .legal { color: #565B63; font-size: 10.5px; line-height: 1.6; margin: 20px 20px 8px; }
+  .legal a { color: var(--muted); }
+
+  /* ---------- orders ---------- */
+  .ord {
+    margin: 0 16px 10px; background: #141619; border-radius: 14px; padding: 14px;
+  }
+  .ord b { font-size: 15px; font-weight: 700; }
+  .ord .dt { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .ord .who { font-size: 12px; color: var(--faint); margin-top: 2px; }
+  .pill {
+    display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 8px;
+    background: var(--blueSoft); color: #6CB0FF; font-size: 11.5px; font-weight: 700;
+  }
+  .empty { text-align: center; padding: 34px 20px; }
+  .empty .ei { font-size: 40px; margin-bottom: 10px; }
+  .empty b { font-size: 15px; }
+  .empty p { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .empty.card { background: #141619; border-radius: var(--radius); margin: 0 16px; }
+
+  /* ---------- info ---------- */
+  .factlist { margin: 0 16px; background: #141619; border-radius: var(--radius); overflow: hidden; }
+  .fact { display: flex; gap: 12px; padding: 13px 14px; border-bottom: 1px solid var(--line); }
+  .fact:last-child { border-bottom: none; }
+  .ftile {
+    width: 34px; height: 34px; border-radius: 10px; flex: none;
+    background: var(--card2); display: flex; align-items: center; justify-content: center; font-size: 17px;
+  }
+  .fact span { font-size: 13px; line-height: 1.55; color: var(--muted); }
+  .fact span b { color: var(--text); font-weight: 700; }
+  .faq { margin: 0 16px; background: #141619; border-radius: var(--radius); overflow: hidden; }
+  .faq .q { padding: 12px 14px 4px; font-size: 14px; font-weight: 700; border-bottom: 1px solid var(--line); }
+  .faq .a { padding: 4px 14px 13px; font-size: 13px; line-height: 1.55; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .faq > div:last-child { border-bottom: none; }
+
+  /* ---------- bottom nav ---------- */
+  nav {
+    position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 100%; max-width: 430px; display: flex; z-index: 40;
+    background: rgba(0,0,0,.92); backdrop-filter: blur(16px);
+    border-top: 1px solid var(--line);
+    padding: 6px 0 calc(8px + env(safe-area-inset-bottom));
+  }
+  nav button {
+    flex: 1; background: none; border: none; color: var(--faint); font-size: 10.5px; font-weight: 700;
+    display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+    padding: 4px 0;
+  }
+  nav button .nic {
+    width: 42px; height: 28px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    font-size: 17px; transition: background .15s ease;
+  }
+  nav button.on { color: #fff; }
+  nav button.on .nic { background: var(--blueSoft); }
+
+  /* ---------- sheet-модалка (детали услуги / checkout) ---------- */
+  .modal-bg {
+    position: fixed; inset: 0; z-index: 50; display: none;
+    background: rgba(0,0,0,.65); backdrop-filter: blur(4px);
+  }
+  .modal-bg.on { display: block; }
+  .sheet {
+    position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 100%; max-width: 430px; max-height: 94vh; overflow-y: auto;
+    background: var(--sheet); border-radius: 20px 20px 0 0;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+  .grab { width: 38px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.22); margin: 10px auto 2px; }
+
+  .d-photo { position: relative; height: 190px; margin: 6px 16px 0; border-radius: 16px; overflow: hidden; }
+  .d-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .d-title { text-align: center; font-size: 20px; font-weight: 800; margin: 16px 20px 0; }
+  .d-sub { text-align: center; font-size: 13px; line-height: 1.55; color: var(--muted); margin: 8px 24px 0; }
+
+  .pricerows { margin: 16px 16px 0; background: var(--card); border-radius: 14px; overflow: hidden; }
+  .prow {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 15px; border-bottom: 1px solid var(--line);
+    font-size: 13.5px;
+  }
+  .prow:last-child { border-bottom: none; }
+  .prow span { color: var(--muted); font-weight: 600; }
+  .prow b { font-weight: 700; }
+  .prow.total { background: var(--card2); }
+  .prow.total span { color: var(--text); font-weight: 700; }
+  .prow.total b { font-size: 15px; }
+
+  .amenrow {
+    display: flex; align-items: center; gap: 12px;
+    padding: 11px 15px; border-bottom: 1px solid var(--line);
+  }
+  .amenrow:last-child { border-bottom: none; }
+  .amenrow .ai {
+    width: 32px; height: 32px; border-radius: 10px; flex: none;
+    background: var(--card2); display: flex; align-items: center; justify-content: center; font-size: 15px;
+  }
+  .amenrow span { flex: 1; font-size: 13.5px; font-weight: 600; }
+  .amenrow .ck { color: var(--blue); font-weight: 800; font-size: 15px; }
+
+  .ckcard { display: flex; align-items: center; gap: 12px; margin: 6px 16px 0; background: var(--card); border-radius: 14px; padding: 12px; }
+  .ckcard .thumb { width: 54px; height: 54px; }
+  .ckcard b { display: block; font-size: 15px; }
+  .ckcard small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  .inp {
+    display: block; width: calc(100% - 32px); margin: 10px 16px 0;
+    background: var(--card); border: 1px solid var(--line2); border-radius: 12px;
+    padding: 13px 14px; color: var(--text); font-size: 15px;
+  }
+  .inp:focus { outline: none; border-color: var(--blue); }
+  .inp::placeholder { color: var(--faint); }
+  textarea.inp { resize: none; }
+
+  .okwrap { text-align: center; padding: 26px 20px 10px; }
+  .okbig {
+    width: 72px; height: 72px; border-radius: 22px; margin: 0 auto 14px;
+    background: var(--blue); box-shadow: 0 10px 30px rgba(51,144,236,.45);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 34px; font-weight: 800; color: #fff;
+  }
+  .okbig.err { background: var(--bad); box-shadow: 0 10px 30px rgba(255,107,107,.4); }
+  .okwrap b { font-size: 18px; font-weight: 800; }
+  .okwrap p { font-size: 13px; color: var(--muted); margin: 8px 0 4px; line-height: 1.55; }
+
+  section { display: none; }
+  section.on { display: block; }
+
+  .backrow { margin: 4px 16px 0; }
+  .backrow button {
+    background: none; border: none; color: var(--blue); font-size: 14px; font-weight: 700;
+    cursor: pointer; padding: 8px 2px;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="tb-logo">E</div>
+  <div class="tb-title"><b>ExpatHub</b><small>Нячанг · визы и сервисы</small></div>
+  <a class="tb-en" href="/en/">EN</a>
+</div>
+
+<!-- ГЛАВНАЯ -->
+<section id="tab-home" class="on">
+  <div class="splash">
+    <div class="applogo">✓</div>
+    <div class="appname">ExpatHub</div>
+    <div class="apptag">Визы, документы и быт — как просто, как сообщение</div>
+  </div>
+
+  <div class="formcard">
+    <div class="frow">
+      <span class="flbl">Виза действует до</span>
+      <span class="fval"><input type="date" id="visa-date" aria-label="Дата окончания визы"><span class="chev">›</span></span>
+    </div>
+    <div class="frow">
+      <span class="flbl">Город</span>
+      <span class="fval">Нячанг, Вьетнам</span>
+    </div>
+    <div class="visa-result" id="visa-result">
+      <div class="visa-big"><b id="visa-days">—</b><span id="visa-word">дней до окончания</span></div>
+      <div class="bar"><i id="visa-bar"></i></div>
+      <div class="msg" id="visa-msg" style="padding:8px 0 0"></div>
+    </div>
+    <div class="msg" id="visa-hint">Укажите дату окончания визы — покажем, сколько осталось, и что делать дальше.</div>
+    <button class="btn" id="visa-btn" type="button">Проверить срок</button>
+  </div>
+
+  <div class="herocard" id="hero-card">
+    <img src="/img/hero.jpg" alt="Нячанг">
+    <div class="shade"></div>
+    <div class="hero-chip">ХИТ ЗАПРОСОВ</div>
+    <div class="hero-txt"><b>ВИЗАРАН</b><span>от $57 · Лаос или Камбоджа, ночной слипбас</span></div>
+  </div>
+
+  <div class="sec">ВСЕ УСЛУГИ · 8 НАПРАВЛЕНИЙ</div>
+  <div class="svc-list" id="services-grid"></div>
+
+  <div class="legal">Демо-прототип Telegram Mini App. Госпошлина за e-visa оплачивается отдельно: $25 / $50 на evisa.gov.vn. Платформа не гарантирует получение визы и не работает с нелегальным обменом валюты.</div>
+</section>
+
+<!-- ЗАЯВКИ -->
+<section id="tab-orders">
+  <div class="sec">МОИ ЗАЯВКИ</div>
+  <div id="orders-list"></div>
+</section>
+
+<!-- ИНФО -->
+<section id="tab-info">
+  <div class="sec">ВИЗОВЫЕ ПРАВИЛА 2026–2027</div>
+  <div class="factlist">
+    <div class="fact"><div class="ftile">🛂</div><span><b>E-visa:</b> $25 однократная / $50 многократная, до 90 дней, оформление на evisa.gov.vn, 3–5 рабочих дней. Продлить внутри страны нельзя.</span></div>
+    <div class="fact"><div class="ftile">🌴</div><span><b>Безвиз 45 дней</b> для граждан РФ действует с 15.03.2025 по 14.03.2028 (постановление 44/NQ-CP).</span></div>
+    <div class="fact"><div class="ftile">🚌</div><span><b>Визаран:</b> выезд в Лаос или Камбоджу на слипбасе (1,5–3 млн донгов). Частые пересечения границы вызывают вопросы у пограничников.</span></div>
+    <div class="fact"><div class="ftile">⚠️</div><span><b>Оверстей:</b> до 16 дней — штраф 0,5–2 млн донгов; от 16 дней — от 5 млн донгов и возможная депортация.</span></div>
+    <div class="fact"><div class="ftile">🆕</div><span><b>С 1 января 2027</b> — расширение безвиза и пилотный режим для удалённой работы (резолюция от 21.11.2026, детали уточняются).</span></div>
+    <div class="fact"><div class="ftile">💱</div><span><b>Обмен валют:</b> только лицензированные банки и обменники. Нелегальный обмен — штраф 10–30 млн донгов и конфискация.</span></div>
+  </div>
+
+  <div class="sec">ЧАСТЫЕ ВОПРОСЫ</div>
+  <div class="faq">
+    <div class="q">Сколько идёт e-visa?</div>
+    <div class="a">3–5 рабочих дней, подавайте заранее.</div>
+    <div class="q">Можно ли продлить e-visa на месте?</div>
+    <div class="a">Нет, только выезд и новый въезд. Для безвиза 45 дней иногда возможно продление через приглашающую сторону.</div>
+    <div class="q">Берёте ли наличные на обмен?</div>
+    <div class="a">Нет, только заявка к лицензированному партнёру.</div>
+  </div>
+  <div class="legal">Источник данных: департамент туризма Кханьхоа, evisa.gov.vn, постановление 44/NQ-CP, разборы визового режима за декабрь 2026. English version: <a href="/en/">expathub /en</a></div>
+</section>
+
+<nav>
+  <button class="on" data-tab="tab-home"><span class="nic">🏠</span>Главная</button>
+  <button data-tab="tab-orders"><span class="nic">📋</span>Заявки</button>
+  <button data-tab="tab-info"><span class="nic">ℹ️</span>Визы и инфо</button>
+</nav>
+
+<div class="modal-bg" id="modal-bg">
+  <div class="sheet">
+    <div class="grab"></div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+const SERVICES_FALLBACK = [
+  { id:"visa", icon:"🛂", title:"Визы и e-visa", price:"от $5–15 сервисный сбор", note:"E-visa: сбор $25 / $50, 90 дней. Проверка документов и подача за вас." },
+  { id:"visarun", icon:"🚌", title:"Визараны", price:"$57–114", note:"Лаос или Камбоджа, ночной слипбас, выезд вечером — возврат на следующий день." },
+  { id:"translate", icon:"📄", title:"Переводы документов", price:"от $15", note:"Паспорта, свидетельства, договоры аренды. Нотариальное заверение." },
+  { id:"lawyer", icon:"⚖️", title:"Юристы и консультации", price:"от $40", note:"Аренда, миграционные вопросы, бизнес. Лицензированные специалисты." },
+  { id:"tours", icon:"🏝️", title:"Экскурсии", price:"$30–100", note:"Обзорная $30, южные острова $40, Далат и дальние маршруты. Русскоязычные гиды." },
+  { id:"exchange", icon:"💱", title:"Обмен валют", price:"курс дня", note:"Только лицензированные пункты и банки. Заявка на обмен у партнёра." },
+  { id:"housing", icon:"🏠", title:"Жильё и транспорт", price:"по запросу", note:"Аренда на месяц, байки, трансфер из Камрани. Проверенные объекты." },
+  { id:"help", icon:"🆘", title:"Помощь 24/7", price:"бесплатно", note:"Запись к врачу, переводчик на приёме, потеря документов, сопровождение." }
+];
+const CHIPS = {
+  visa: ["🛂","Проверка документов","Подача за вас","До 90 дней","3–5 рабочих дней"],
+  visarun: ["🚌","Ночной слипбас","Лаос / Камбоджа","Транспорт и сборы включены","Вечер — вечер"],
+  translate: ["📄","Рус ↔ Вьет","Нотариальное заверение","Паспорта и договоры","Срок от 1 дня"],
+  lawyer: ["⚖️","Лицензированные юристы","Аренда и миграция","Открытие бизнеса","Консультация от $40"],
+  tours: ["🏝️","Русскоязычные гиды","Обзорная — $30","Южные острова — $40","Далат и дальние маршруты"],
+  exchange: ["💱","Лицензированные точки","Курс дня","Банки и обменники","Без нелегальных схем"],
+  housing: ["🏠","Аренда на месяц","Байки в аренду","Трансфер из Камрани","Проверенные объекты"],
+  help: ["🆘","Работает 24/7","Запись к врачу","Потеря документов","Переводчик на приёме"]
+};
+const IMG = { visa:"/img/visa.jpg", visarun:"/img/visarun.jpg", translate:"/img/translate.jpg",
+  lawyer:"/img/lawyer.jpg", tours:"/img/tours.jpg", exchange:"/img/exchange.jpg",
+  housing:"/img/housing.jpg", help:"/img/help.jpg", hero:"/img/hero.jpg" };
+const PSHORT = { visa:"$25 / 50", visarun:"$57–114", translate:"от $15", lawyer:"от $40",
+  tours:"$30–100", exchange:"курс дня", housing:"по запросу", help:"0 $" };
+const PSUB = { visa:"госпошлина + сбор", visarun:"за поездку", translate:"за документ",
+  lawyer:"консультация", tours:"за человека", exchange:"курс дня", housing:"индивидуально", help:"бесплатно" };
+
+let SERVICES = SERVICES_FALLBACK;
+let currentService = null;
+
+// Telegram WebApp: чёрная шапка, весь экран
+try {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) { if (tg.ready) tg.ready(); if (tg.expand) tg.expand();
+    if (tg.setHeaderColor) tg.setHeaderColor("#000000");
+    if (tg.setBackgroundColor) tg.setBackgroundColor("#000000"); }
+} catch (e) {}
+
+// uid заявителя: telegram id из Mini App, иначе анонимный id из localStorage —
+// чтобы вкладка «Заявки» показывала только свои заявки на публичном аппе
+const UID = (function () {
+  try {
+    const t = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe;
+    if (t && t.user && t.user.id) return "tg" + t.user.id;
+  } catch (e) {}
+  try {
+    let v = localStorage.getItem("eh_uid");
+    if (!v) { v = "an" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem("eh_uid", v); }
+    return v;
+  } catch (e) { return "an0"; }
+})();
+
+async function loadServices() {
+  try {
+    const r = await fetch("/api/services");
+    if (r.ok) {
+      const j = await r.json();
+      if (Array.isArray(j) && j.length) SERVICES = j;
+    }
+  } catch (e) {}
+  renderServices();
+}
+
+function thumbHTML(s, cls) {
+  const src = IMG[s.id] || "";
+  return '<div class="' + (cls || "thumb") + '"><span>' + s.icon + '</span>' +
+    (src ? '<img src="' + src + '" loading="lazy" onerror="this.remove()">' : "") + '</div>';
+}
+
+function renderServices() {
+  const g = document.getElementById("services-grid");
+  g.innerHTML = SERVICES.map((s) => {
+    const price = PSHORT[s.id] || s.price;
+    const sub = PSUB[s.id] || "подробнее";
+    return '<div class="svc" data-id="' + s.id + '">' +
+      thumbHTML(s) +
+      '<div class="svc-mid"><b>' + s.title + '</b><span>' + s.note + '</span></div>' +
+      '<div class="svc-right"><b>' + price + '</b><small>' + sub + '</small></div>' +
+      '<span class="svc-chev">›</span></div>';
+  }).join("");
+  g.querySelectorAll(".svc").forEach((el) => {
+    el.onclick = () => {
+      const s = SERVICES.find((x) => x.id === el.dataset.id);
+      if (s) openService(s);
+    };
+  });
+}
+
+document.getElementById("hero-card").onclick = () => {
+  const s = SERVICES.find((x) => x.id === "visarun");
+  if (s) openService(s);
+};
+
+/* ---------- детали услуги (sheet, как экран отеля в telebook) ---------- */
+function openService(s) {
+  currentService = s;
+  const chips = CHIPS[s.id] || [];
+  const icon = chips[0] || s.icon;
+  const amen = chips.slice(1).map((c) =>
+    '<div class="amenrow"><span class="ai">' + icon + '</span><span>' + c + '</span><span class="ck">✓</span></div>'
+  ).join("");
+  const price = PSHORT[s.id] || s.price;
+  document.getElementById("modal-body").innerHTML =
+    '<div class="d-photo"><img src="' + (IMG[s.id] || "") + '" onerror="this.remove()"></div>' +
+    '<h2 class="d-title">' + s.title + '</h2>' +
+    '<p class="d-sub">' + s.note + '</p>' +
+    '<div class="pricerows">' +
+      '<div class="prow"><span>Услуга партнёра</span><b>' + price + '</b></div>' +
+      '<div class="prow"><span>Сервис ExpatHub</span><b>включён</b></div>' +
+      '<div class="prow"><span>Предоплата</span><b>не требуется</b></div>' +
+      '<div class="prow total"><span>Итого</span><b>смета в чате</b></div>' +
+    '</div>' +
+    '<div class="sec">ВКЛЮЧЕНО</div>' +
+    '<div class="pricerows" style="margin-top:0">' + amen + '</div>' +
+    '<button class="btn" id="to-checkout" type="button">Оставить заявку</button>' +
+    '<button class="btn dark" onclick="closeModal()" type="button">Закрыть</button>';
+  document.getElementById("to-checkout").onclick = () => openCheckout(s);
+  document.getElementById("modal-bg").classList.add("on");
+  document.querySelector(".sheet").scrollTop = 0;
+}
+
+/* ---------- checkout: форма заявки ---------- */
+function openCheckout(s) {
+  const price = PSHORT[s.id] || s.price;
+  document.getElementById("modal-body").innerHTML =
+    '<div class="sec" style="margin-top:10px">ОФОРМЛЕНИЕ ЗАЯВКИ</div>' +
+    '<div class="ckcard">' + thumbHTML(s) +
+      '<div style="flex:1;min-width:0"><b>' + s.title + '</b><small>' + price + ' · без предоплаты</small></div>' +
+      '<span class="svc-chev">›</span>' +
+    '</div>' +
+    '<div class="sec">ВАШИ ДАННЫЕ</div>' +
+    '<form id="order-form" novalidate>' +
+      '<input class="inp" name="name" placeholder="Имя" autocomplete="name" required>' +
+      '<input class="inp" name="contact" placeholder="Telegram / телефон / WhatsApp" autocomplete="tel" required>' +
+      '<input class="inp" name="date" type="date" aria-label="Желаемая дата">' +
+      '<textarea class="inp" name="comment" rows="2" placeholder="Комментарий: количество человек, сроки"></textarea>' +
+      '<div class="pricerows">' +
+        '<div class="prow"><span>Заявка</span><b>бесплатно</b></div>' +
+        '<div class="prow total"><span>К оплате сейчас</span><b>0 $</b></div>' +
+      '</div>' +
+      '<div class="msg">Менеджер подтвердит цену и детали в чате. Оплата — после подтверждения.</div>' +
+      '<button class="btn" type="submit" id="send-btn">Отправить заявку</button>' +
+      '<div class="backrow"><button type="button" id="back-detail">‹ Назад к услуге</button></div>' +
+    '</form>';
+  document.getElementById("back-detail").onclick = () => openService(s);
+  document.getElementById("order-form").onsubmit = submitOrder;
+  document.querySelector(".sheet").scrollTop = 0;
+}
+
+async function submitOrder(e) {
+  e.preventDefault();
+  const f = e.target;
+  if (!f.name.value.trim() || !f.contact.value.trim()) {
+    f.name.style.borderColor = f.name.value.trim() ? "" : "var(--bad)";
+    f.contact.style.borderColor = f.contact.value.trim() ? "" : "var(--bad)";
+    return;
+  }
+  const btn = document.getElementById("send-btn");
+  btn.disabled = true; btn.textContent = "Отправляем…";
+  const data = {
+    service: currentService ? currentService.title : "",
+    name: f.name.value, contact: f.contact.value,
+    date: f.date.value, comment: f.comment.value,
+    uid: UID
+  };
+  try {
+    const r = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+    const j = await r.json();
+    if (j.ok) { showOk(data.service); renderOrders(); return; }
+  } catch (err) {}
+  document.getElementById("modal-body").innerHTML =
+    '<div class="okwrap"><div class="okbig err">!</div><b>Не удалось отправить</b>' +
+    '<p>Сервер недоступен. Попробуйте ещё раз.</p>' +
+    '<button class="btn dark" onclick="closeModal()">Закрыть</button></div>';
+}
+function showOk(svc) {
+  document.getElementById("modal-body").innerHTML =
+    '<div class="okwrap"><div class="okbig">✓</div><b>Заявка принята</b>' +
+    '<p>' + svc + '<br>Ответим в чате в течение часа (9:00–21:00).</p>' +
+    '<button class="btn" id="close-ok">Отлично</button></div>';
+  document.getElementById("close-ok").onclick = closeModal;
+}
+function closeModal() { document.getElementById("modal-bg").classList.remove("on"); }
+document.getElementById("modal-bg").onclick = (e) => { if (e.target.id === "modal-bg") closeModal(); };
+
+async function renderOrders() {
+  let list = [];
+  try { const r = await fetch("/api/orders?uid=" + encodeURIComponent(UID)); if (r.ok) list = await r.json(); } catch (e) {}
+  const box = document.getElementById("orders-list");
+  if (!list.length) {
+    box.innerHTML = '<div class="empty card"><div class="ei">📭</div><b>Пока нет заявок</b>' +
+      '<p>Выберите услугу на главной — здесь появится статус обработки.</p></div>';
+    return;
+  }
+  box.innerHTML = list.slice().reverse().map((o) =>
+    '<div class="ord"><b>' + o.service + '</b><div class="dt">' +
+    (o.createdAt || "").replace("T", " ").slice(0, 16).replace("Z", "") + '</div>' +
+    '<div class="who">' + o.name + (o.contact ? " · " + o.contact : "") + '</div>' +
+    '<div class="pill">Статус: ' + o.status + '</div></div>'
+  ).join("");
+}
+
+// вкладки
+document.querySelectorAll("nav button").forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll("nav button").forEach((x) => x.classList.remove("on"));
+    document.querySelectorAll("section").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    document.getElementById(b.dataset.tab).classList.add("on");
+    window.scrollTo({ top: 0 });
+    if (b.dataset.tab === "tab-orders") renderOrders();
+  };
+});
+
+// виза-калькулятор
+function calcVisa(v) {
+  const d = new Date(v);
+  const now = new Date();
+  const days = Math.ceil((d - now) / 86400000);
+  const res = document.getElementById("visa-result");
+  const bar = document.getElementById("visa-bar");
+  const msg = document.getElementById("visa-msg");
+  const num = document.getElementById("visa-days");
+  const word = document.getElementById("visa-word");
+  const hint = document.getElementById("visa-hint");
+  if (!v || isNaN(days)) return;
+  try { localStorage.setItem("eh_visa_date", v); } catch (e) {}
+  hint.style.display = "none";
+  res.classList.add("on");
+  num.textContent = days > 0 ? days : 0;
+  word.textContent = "дней до окончания";
+  bar.style.width = Math.max(2, Math.min(100, (days / 90) * 100)) + "%";
+  if (days > 14) {
+    bar.className = ""; msg.className = "msg";
+    msg.textContent = "Всё спокойно, но подавайте e-visa за 5–7 дней или планируйте визаран.";
+  } else if (days > 0) {
+    bar.className = "warn"; msg.className = "msg warn";
+    msg.textContent = "Пора решать: новая e-visa или визаран. Заявка в боте — подтверждение в тот же вечер.";
+  } else {
+    bar.className = "bad"; msg.className = "msg bad";
+    num.textContent = "0"; word.textContent = "виза истекла";
+    msg.textContent = "Оверстей: штраф от 0,5 млн донгов, от 16 дней — от 5 млн и депортация. Решайте сегодня.";
+  }
+}
+document.getElementById("visa-date").onchange = (e) => calcVisa(e.target.value);
+document.getElementById("visa-btn").onclick = () => calcVisa(document.getElementById("visa-date").value);
+try {
+  const saved = localStorage.getItem("eh_visa_date");
+  if (saved) { document.getElementById("visa-date").value = saved; calcVisa(saved); }
+} catch (e) {}
+
+loadServices();
+renderOrders();
+</script>
+</body>
+</html>
