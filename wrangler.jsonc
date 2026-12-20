@@ -1,0 +1,17 @@
+// Cloudflare Workers: ExpatHub Mini App на домене expathub.app
+// main + assets: worker/index.js обрабатывает /api/*, остальное отдаётся из public/
+{
+  "name": "expathub",
+  "compatibility_date": "2026-11-01",
+  "main": "worker/index.js",
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS"
+  },
+  "kv_namespaces": [
+    { "binding": "ORDERS" }
+  ],
+  "routes": [
+    { "pattern": "expathub.app", "custom_domain": true }
+  ]
+}
