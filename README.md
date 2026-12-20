@@ -39,3 +39,36 @@ node bot.js
 
 См. `bot/README.md` (systemd-юнит для VPS). Mini App ставится рядом: `node server.js`,
 перед ним — любой reverse-proxy с HTTPS (обязателен для Telegram Mini App).
+
+## Кастомный домен (Cloudflare Worker-прокси)
+
+Продакшен: **https://expathub.app** (и www) → Cloudflare Worker `expathub-proxy`
+→ origin `https://expathub-swpu.zai-ai.site` (ZCode Sites).
+
+`deploy/cloudflare-worker.js` — прокси без зависимостей:
+- перенаправляет все запросы на origin (страницы + `/api/orders` работают как раньше);
+- убирает скрипт бейджа `.__zcode/zcode-site.js`, поэтому «Made in Z.ai» не показывается.
+
+Настройка в Cloudflare (нужен токен с правами Zone:Read, DNS:Edit, Workers Scripts:Edit):
+
+```bash
+# 1. DNS: proxied-записи на домен
+A     expathub.app      192.0.2.1  (Proxied)
+AAAA  expathub.app      100::      (Proxied)
+AAAA  www.expathub.app  100::      (Proxied)
+
+# 2. Worker Route
+expathub.app/*     -> expathub-proxy
+www.expathub.app/* -> expathub-proxy
+
+# 3. Задеплоить скрипт
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/workers/scripts/expathub-proxy" \
+  -H "Authorization: Bearer $CF_TOKEN" \
+  -F 'metadata={"main_module":"worker.js","compatibility_date":"2025-01-01"};type=application/json' \
+  -F 'worker.js=@deploy/cloudflare-worker.js;type=application/javascript+module;filename=worker.js'
+```
+
+Бот читает адрес Mini App из `bot/.env` (`MINIAPP_URL=https://expathub.app`) —
+кнопка «Открыть приложение» и кнопка меню берут его при старте.
+В репозитории есть и альтернатива — полная Workers-версия на KV
+(`worker/index.js`, `wrangler.jsonc`), можно переехать на неё позже без ZCode.
