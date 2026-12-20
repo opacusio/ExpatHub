@@ -26,3 +26,6 @@ Thumbs.db
 
 # Связь деплоя ZCode Sites (генерируется, не для git)
 .zcode-site.json
+
+# Локальные артефакты wrangler/miniflare
+.wrangler/
