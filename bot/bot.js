@@ -121,7 +121,10 @@ const SERVICE_NAMES = {
   housing: 'Жильё и транспорт', help: 'Помощь 24/7',
 };
 
+const APP_URL = (process.env.MINIAPP_URL || 'https://expathub-swpu.zai-ai.site').trim();
+
 const MENU_MAIN = [
+  [{ text: '📱 Открыть приложение', web_app: { url: APP_URL } }],
   [{ text: '🛂 Срок визы и напоминания', callback_data: 'visa_menu' }],
   [{ text: '📝 Оставить заявку', callback_data: 'order_menu' }],
   [{ text: '🧰 Услуги и цены', callback_data: 'services' }],
@@ -524,6 +527,9 @@ async function main() {
     { command: 'help', description: 'Помощь' },
   ] });
   await tg('setMyDescription', { description: 'Визы, визаран, переводы, юрист, туры и жильё в Нячанге. Напоминания о сроке визы и приём заявок 24/7.' });
+  await tg('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Приложение', web_app: { url: APP_URL } } })
+    .then(() => log('chat menu button -> ' + APP_URL))
+    .catch((e) => log('setChatMenuButton error:', e.message));
   checkReminders().catch((e) => log('reminders boot check error:', e.message));
   setInterval(() => checkReminders().catch((e) => log('reminders error:', e.message)), 15 * 60 * 1000);
   bootNotice().catch((e) => log('boot notice error:', e.message));

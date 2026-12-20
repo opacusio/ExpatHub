@@ -23,3 +23,6 @@ Thumbs.db
 
 # Артефакт деплоя site-deploy (генерируется, дублирует исходники)
 .zcode-site/
+
+# Связь деплоя ZCode Sites (генерируется, не для git)
+.zcode-site.json
