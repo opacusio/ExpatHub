@@ -59,8 +59,10 @@ const writeJson = (name, obj) => {
   fs.renameSync(t, p);
 };
 const reminders = readJson('reminders.json', []); // {chatId,name,username,expiry,notified[],expiredNotified}
-const orders = readJson('orders.json', []);       // {id,chatId,name,username,serviceKey,service,details,createdAt,status}
-const users = readJson('users.json', {});         // { [chatId]: {name,username,firstSeen,lastSeen} }
+const orders = readJson('orders.json', []);       // {id,chatId,name,username,serviceKey,service,details,createdAt,status,ref?}
+const users = readJson('users.json', {});         // { [chatId]: {name,username,firstSeen,lastSeen,ref?,refAt?} }
+const partners = readJson('partners.json', []);   // [{code,name,contact,createdAt}]
+let BOT_USERNAME = (process.env.BOT_USERNAME || 'Exspathub_bot');
 
 // ---------- Telegram ----------
 async function tg(method, payload = {}, retries = 3) {
@@ -191,7 +193,7 @@ const vnNowString = () =>
   new Date(Date.now() + VN_OFFSET).toISOString().replace('T', ' ').slice(0, 16) + ' (Нячанг)';
 
 // ---------- пользователи ----------
-function touchUser(m) {
+function touchUser(m, ref) {
   const id = String(m.from.id);
   const isNew = !users[id];
   const prev = users[id] || {};
@@ -201,8 +203,29 @@ function touchUser(m) {
     firstSeen: prev.firstSeen || new Date().toISOString(),
     lastSeen: new Date().toISOString(),
   };
+  // Партнёрский источник фиксируем только при первом контакте и не перезаписываем
+  if (ref && !prev.ref) { users[id].ref = ref.code; users[id].refAt = new Date().toISOString(); }
   writeJson('users.json', users);
   return isNew;
+}
+
+// ---------- партнёры ----------
+function savePartners() { writeJson('partners.json', partners); }
+function findPartnerByPayload(p) {
+  if (!p) return null;
+  let code = String(p).trim().toUpperCase();
+  if (code.startsWith('REF_')) code = code.slice(4);
+  if (!/^[A-Z0-9]{3,12}$/.test(code)) return null;
+  return partners.find((x) => x.code === code) || null;
+}
+function partnerName(code) {
+  const p = partners.find((x) => x.code === code);
+  return p ? p.name : code;
+}
+function partnerStats(code) {
+  const invited = Object.values(users).filter((u) => u.ref === code).length;
+  const ordersN = orders.filter((o) => o.ref === code).length;
+  return { invited, orders: ordersN };
 }
 
 // ---------- виза ----------
@@ -265,6 +288,7 @@ async function handleOrderDetails(m, text) {
   const s = session.get(m.chat.id) || {};
   session.delete(m.chat.id);
   const id = 'EXH-' + Date.now().toString(36).toUpperCase();
+  const u0 = users[String(m.chat.id)];
   const order = {
     id,
     chatId: m.chat.id,
@@ -276,6 +300,7 @@ async function handleOrderDetails(m, text) {
     status: 'new',
     createdAt: new Date().toISOString(),
   };
+  if (u0 && u0.ref) order.ref = u0.ref;
   orders.push(order);
   writeJson('orders.json', orders);
   log(`order ${id} from chat ${m.chat.id} (${order.service})`);
@@ -306,6 +331,7 @@ async function handleOrderDetails(m, text) {
     `🆕 Новая заявка ${id}\n` +
     `От: ${order.name}${order.username ? ' @' + order.username : ''} (chat ${order.chatId})\n` +
     `Услуга: ${order.service}\n` +
+    (order.ref ? `🔗 Партнёр: ${partnerName(order.ref)} (${order.ref})\n` : '') +
     `Детали: ${order.details}\n` +
     `Время: ${vnNowString()}`);
 }
@@ -368,7 +394,7 @@ async function handleCommand(m, text) {
     case '/start': return cmdStart(m);
     case '/help':
       return send(chatId,
-        'ℹ️ Команды:\n/start — меню\n/visa ДД.ММ.ГГГГ — записать срок визы\n/myvisa — сколько дней осталось\n/order — оставить заявку\n/services — услуги и цены\n/cancel — отменить ввод\n\nЛюбое сообщение без команды пересылается менеджеру.');
+        'ℹ️ Команды:\n/start — меню\n/visa ДД.ММ.ГГГГ — записать срок визы\n/myvisa — сколько дней осталось\n/order — оставить заявку\n/services — услуги и цены\n/partner — стать партнёром\n/cancel — отменить ввод\n\nЛюбое сообщение без команды пересылается менеджеру.');
     case '/visa': return cmdVisa(m, text);
     case '/myvisa': {
       const r = reminders.find((x) => x.chatId === chatId);
@@ -389,6 +415,17 @@ async function handleCommand(m, text) {
     case '/orders': return adminOrders(m);
     case '/reminders': return adminReminders(m);
     case '/users': return adminUsers(m);
+    case '/partners': return adminPartners(m);
+    case '/partner_add': return adminPartnerAdd(m, text);
+    case '/partner_del': return adminPartnerDel(m, text);
+    case '/partner': {
+      session.set(chatId, { action: 'partner_request' });
+      return send(chatId,
+        '🤝 Партнёрство с ExpatHub.\n\n' +
+        'Напишите одним сообщением: название бизнеса, чем занимаетесь и контакт.\n' +
+        'Мы свяжемся, обсудим условия и выдадим персональную ссылку и QR — вы получаете вознаграждение за заявки клиентов.\n\n' +
+        '/cancel — отменить.');
+    }
     default:
       return send(chatId, 'Не знаю такую команду. /help — список команд.');
   }
@@ -416,7 +453,58 @@ async function adminUsers(m) {
   if (!isAdmin(m)) return;
   const list = Object.entries(users);
   return send(m.chat.id, `👤 Пользователей: ${list.length}\n\n` + list.slice(-20).map(([id, u]) =>
-    `${id} • ${u.name || ''} @${u.username || ''} • был ${String(u.lastSeen).slice(0, 10)}`).join('\n'));
+    `${id} • ${u.name || ''} @${u.username || ''} • был ${String(u.lastSeen).slice(0, 10)}${u.ref ? ' • от ' + u.ref : ''}`).join('\n'));
+}
+
+// ---------- партнёры: админ ----------
+async function adminPartners(m) {
+  if (!isAdmin(m)) return;
+  if (!partners.length) {
+    return send(m.chat.id,
+      '🤝 Партнёров пока нет.\n\n' +
+      'Подключить: /partner_add Название [@контакт]\n' +
+      'Заявки от бизнеса приходят командой /partner.');
+  }
+  const rows = partners.map((p) => {
+    const st = partnerStats(p.code);
+    return `🔗 ${p.code} • ${p.name}${p.contact ? ' ' + p.contact : ''}\n    приглашено: ${st.invited} • заявок: ${st.orders}`;
+  });
+  return send(m.chat.id,
+    '🤝 Партнёры:\n\n' + rows.join('\n') +
+    '\n\nДобавить: /partner_add Название [@контакт]\nУдалить: /partner_del КОД\nСсылка партнёра: https://t.me/' + BOT_USERNAME + '?start=ref_КОД');
+}
+async function adminPartnerAdd(m, text) {
+  if (!isAdmin(m)) return;
+  const parts = text.split(/\s+/).slice(1).join(' ').trim().split(/\s+/);
+  if (!parts[0]) {
+    return send(m.chat.id, 'Формат: /partner_add Название [@контакт]\nПример: /partner_add Отель Sunbird @sunbird_hotel');
+  }
+  let contact = '';
+  if (parts.length > 1 && /^[@+]\w/.test(parts[parts.length - 1])) contact = parts.pop();
+  const name = parts.join(' ').slice(0, 60);
+  let code;
+  do {
+    code = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (code.length < 5) code = (code + 'X'.repeat(5)).slice(0, 5);
+  } while (partners.some((p) => p.code === code));
+  partners.push({ code, name, contact, createdAt: new Date().toISOString() });
+  savePartners();
+  const link = `https://t.me/${BOT_USERNAME}?start=ref_${code}`;
+  log(`partner added: ${code} (${name})`);
+  return send(m.chat.id,
+    `✅ Партнёр «${name}» подключён.\n\n` +
+    `Код: ${code}\nСсылка для клиентов:\n${link}\n\n` +
+    `Ссылку и QR передайте партнёру: клиент открывает бота по ней — в /partners у вас растут «приглашено» и «заявок».\n` +
+    `Удалить: /partner_del ${code}`);
+}
+async function adminPartnerDel(m, text) {
+  if (!isAdmin(m)) return;
+  const code = (text.split(/\s+/)[1] || '').toUpperCase();
+  const i = partners.findIndex((p) => p.code === code);
+  if (i < 0) return send(m.chat.id, 'Код не найден. /partners — список.');
+  const p = partners.splice(i, 1)[0];
+  savePartners();
+  return send(m.chat.id, `🗑 Партнёр «${p.name}» (${p.code}) отключён — новые переходы по его ссылке больше не учитываются.`);
 }
 
 // ---------- колбэки ----------
@@ -455,6 +543,12 @@ async function handleCallback(cq) {
 }
 
 // ---------- прочие сообщения ----------
+async function handlePartnerRequest(m, text) {
+  session.delete(m.chat.id);
+  const who = `${m.from.first_name || ''}${m.from.username ? ' @' + m.from.username : ''} (chat ${m.chat.id})`;
+  await notifyAdmin(`🤝 Заявка на партнёрство от ${who}:\n\n${String(text).slice(0, 1500)}\n\nПодключить: /partner_add <Название> <@контакт>`);
+  return send(m.chat.id, '📨 Заявку получил менеджер. Если всё ок — выдаст персональную ссылку и QR. /start — меню.');
+}
 async function handleFreeText(m, text) {
   const who = `${m.from.first_name || ''}${m.from.username ? ' @' + m.from.username : ''}`;
   await notifyAdmin(`💬 Сообщение от ${who} (chat ${m.chat.id}):\n\n${String(text).slice(0, 3000)}`);
@@ -468,14 +562,17 @@ async function handleUpdate(u) {
   if (!m || !m.from || m.chat.type !== 'private') return;
   const text = (m.text || '').trim();
   log(`msg chat ${m.chat.id} (@${m.from.username || m.from.first_name}): ${text.slice(0, 80)}`);
-  const isNew = touchUser(m);
+  const isNew = touchUser(m, findPartnerByPayload(/^\/start\b/i.test(text) ? text.split(/\s+/)[1] : null));
   if (isNew) {
-    await notifyAdmin(`👤 Новый пользователь: ${m.from.first_name || ''} @${m.from.username || ''} (chat ${m.chat.id})`);
+    const u0 = users[String(m.from.id)];
+    await notifyAdmin(`👤 Новый пользователь: ${m.from.first_name || ''} @${m.from.username || ''} (chat ${m.chat.id})` +
+      (u0 && u0.ref ? `\n🔗 Партнёр: ${partnerName(u0.ref)} (${u0.ref})` : ''));
   }
   if (text.startsWith('/')) return handleCommand(m, text);
   const s = session.get(m.chat.id);
   if (s && s.action === 'visa_date') return handleVisaDate(m, text);
   if (s && s.action === 'order_details') return handleOrderDetails(m, text);
+  if (s && s.action === 'partner_request') return handlePartnerRequest(m, text);
   if (m.contact) {
     return handleFreeText(m, `[контакт] ${m.contact.first_name || ''} ${m.contact.phone_number}`);
   }
@@ -517,6 +614,7 @@ async function main() {
   const me = await tg('getMe');
   if (!me.ok) { log('FATAL: getMe failed — проверьте BOT_TOKEN'); process.exit(1); }
   log('authorized as @' + me.result.username + ' (id ' + me.result.id + ')');
+  BOT_USERNAME = me.result.username;
   await tg('deleteWebhook', { drop_pending_updates: false });
   await tg('setMyCommands', { commands: [
     { command: 'start', description: 'Главное меню' },
@@ -524,6 +622,7 @@ async function main() {
     { command: 'myvisa', description: 'Сколько дней до конца визы' },
     { command: 'order', description: 'Оставить заявку на услугу' },
     { command: 'services', description: 'Услуги и цены' },
+    { command: 'partner', description: 'Стать партнёром' },
     { command: 'help', description: 'Помощь' },
   ] });
   await tg('setMyDescription', { description: 'Визы, визаран, переводы, юрист, туры и жильё в Нячанге. Напоминания о сроке визы и приём заявок 24/7.' });
