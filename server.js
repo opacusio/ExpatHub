@@ -609,7 +609,8 @@ const server = http.createServer(async (req, res) => {
       const o = list.find((x) => String(x.id) === String(body.orderId || ""));
       if (!o) return json(res, 404, { ok: false, error: "Заявка не найдена." });
       if (o.ref !== code) return json(res, 403, { ok: false, error: "Заявка не привязана к этому партнёру." });
-      if (!["new", "in_progress", "invoiced"].includes(o.status))
+      // issue тоже разрешён: клиент ответил «не выполнено» — партнёр исправил и перевыставляет счёт
+      if (!["new", "in_progress", "invoiced", "issue"].includes(o.status))
         return json(res, 400, { ok: false, error: "Счёт нельзя изменить: заявка уже " + (STATUSES[o.status] || o.status) + "." });
       const invAmount = parseInvoiceAmount(body.amount);
       if (invAmount === null) return json(res, 400, { ok: false, error: "Сумма не распознана (только число)." });
