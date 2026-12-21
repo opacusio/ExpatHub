@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ExpatHub — Кабинет партнёра</title>
+<style>
+  :root {
+    --bg: #000000; --card: #1A1D21; --card2: #23262B; --line: rgba(255,255,255,.08);
+    --line2: rgba(255,255,255,.14); --text: #F2F4F7; --muted: #9BA1AB; --faint: #6A707A;
+    --blue: #3390EC; --blueSoft: rgba(51,144,236,.18); --good: #34C759; --goodSoft: rgba(52,199,89,.16);
+    --warn: #FFB454; --warnSoft: rgba(255,180,84,.16); --bad: #FF6B6B; --badSoft: rgba(255,107,107,.16);
+    --radius: 16px; color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { background: #000; }
+  body { background: var(--bg); color: var(--text);
+    font-family: -apple-system, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    max-width: 430px; margin: 0 auto; min-height: 100vh; padding-bottom: 30px; }
+  button, input, textarea { font-family: inherit; }
+  .topbar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: 44px 1fr 44px;
+    align-items: center; height: 54px; padding: 0 10px; background: rgba(0,0,0,.88); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line); }
+  .tb-logo { width: 30px; height: 30px; border-radius: 9px; background: var(--blue); color: #fff;
+    font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+  .tb-title { text-align: center; line-height: 1.15; }
+  .tb-title b { font-size: 15px; font-weight: 700; }
+  .tb-title small { display: block; font-size: 10.5px; color: var(--faint); font-weight: 600; }
+  .sec { margin: 20px 20px 10px; font-size: 11px; font-weight: 800; letter-spacing: .14em; color: var(--faint); }
+  .card { margin: 0 16px 12px; background: #141619; border-radius: var(--radius); padding: 14px; }
+  .card b.t { font-size: 15px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 0 16px 12px; }
+  .stat { background: #141619; border-radius: 13px; padding: 11px 10px; text-align: center; }
+  .stat b { display: block; font-size: 17px; font-weight: 800; }
+  .stat span { display: block; font-size: 10px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
+  .stat.w b { color: var(--warn); } .stat.g b { color: var(--good); } .stat.r b { color: var(--bad); }
+  .pill { display: inline-block; margin-top: 8px; padding: 4px 10px; border-radius: 8px;
+    background: var(--blueSoft); color: #6CB0FF; font-size: 11.5px; font-weight: 700; }
+  .pill.s-in_progress { background: var(--warnSoft); color: var(--warn); }
+  .pill.s-done { background: rgba(255,180,84,.28); color: #FFD9A0; }
+  .pill.s-paid { background: var(--goodSoft); color: var(--good); }
+  .pill.s-cancelled { background: var(--badSoft); color: var(--bad); }
+  .ord { margin: 0 16px 10px; background: #141619; border-radius: 14px; padding: 13px 14px; }
+  .ord b { font-size: 14.5px; font-weight: 700; }
+  .ord .dt { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .ord .who { font-size: 12px; color: var(--faint); margin-top: 2px; line-height: 1.4; }
+  .ord .amt { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .ord .amt b { color: var(--text); font-size: 12.5px; }
+  .inp { display: block; width: calc(100% - 32px); margin: 10px 16px 0;
+    background: var(--card); border: 1px solid var(--line2); border-radius: 12px;
+    padding: 13px 14px; color: var(--text); font-size: 15px; }
+  .inp:focus { outline: none; border-color: var(--blue); }
+  .inp::placeholder { color: var(--faint); }
+  textarea.inp { resize: vertical; }
+  .btn { display: block; width: calc(100% - 32px); height: 48px; margin: 14px 16px 16px;
+    border: none; border-radius: 12px; background: var(--blue); color: #fff;
+    font-size: 15px; font-weight: 700; cursor: pointer; }
+  .btn:active { opacity: .85; }
+  .btn.gray { background: var(--card2); color: var(--text); }
+  .btn.small { display: inline-block; width: auto; height: auto; margin: 10px 16px 0; padding: 9px 14px; font-size: 13px; border-radius: 10px; }
+  .msg { font-size: 12px; line-height: 1.5; color: var(--faint); padding: 10px 16px 0; }
+  .msg.warn { color: var(--warn); }
+  .link { margin: 8px 16px 0; font-size: 12.5px; color: #6CB0FF; word-break: break-all; }
+  .empty { text-align: center; padding: 30px 20px; }
+  .empty .ei { font-size: 36px; margin-bottom: 8px; }
+  .empty b { font-size: 14px; }
+  .empty p { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: var(--card2); border: 1px solid var(--line2); color: var(--text);
+    border-radius: 12px; padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 50; }
+  .toast.on { opacity: 1; }
+  #login { text-align: center; padding-top: 40px; }
+  #login .logo { width: 64px; height: 64px; border-radius: 19px; margin: 0 auto 12px; background: var(--blue);
+    box-shadow: 0 10px 30px rgba(51,144,236,.45); display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 800; color: #fff; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="tb-logo">E</div>
+  <div class="tb-title"><b>Кабинет партнёра</b><small>ExpatHub · Нячанг</small></div>
+  <div></div>
+</div>
+
+<div id="login">
+  <div class="logo">🤝</div>
+  <div style="font-size:19px;font-weight:800;margin-top:4px">Вход для партнёров</div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 24px 0;line-height:1.55">
+    Введите код партнёра, который выдал вам менеджер ExpatHub.<br>
+    Здесь видны ваши заявки, статусы и учёт комиссии.</p>
+  <input class="inp" id="code" placeholder="Код (например, A1B2C)" style="text-align:center;text-transform:uppercase">
+  <button class="btn" id="go">Войти</button>
+  <div class="msg warn" id="login-err"></div>
+</div>
+
+<div id="cabinet" style="display:none">
+  <div class="sec">ПАРТНЁР</div>
+  <div class="card">
+    <b class="t" id="p-name">—</b>
+    <div style="font-size:12px;color:var(--muted);margin-top:4px" id="p-meta"></div>
+    <div class="link" id="p-link" onclick="copyLink()"></div>
+    <div style="font-size:11px;color:var(--faint);margin-top:4px">ссылка для клиентов — нажмите, чтобы скопировать</div>
+  </div>
+
+  <div class="sec">КОМИССИЯ (ставка <span id="p-rate">—</span>%)</div>
+  <div class="stats">
+    <div class="stat w"><b id="p-accrued">—</b><span>начислено<br>всего</span></div>
+    <div class="stat g"><b id="p-settled">—</b><span>выплачено<br>ExpatHub</span></div>
+    <div class="stat r"><b id="p-owed">—</b><span>к выплате<br>сейчас</span></div>
+  </div>
+  <div class="msg">Клиент оплачивает услугу напрямую вам. Комиссию ExpatHub вы передаёте менеджеру по договорённости — здесь всегда видно остаток.</div>
+
+  <div class="sec">РЕКВИЗИТЫ ДЛЯ КЛИЕНТОВ</div>
+  <textarea class="inp" id="p-payment" rows="3" placeholder="Как клиенту вам заплатить: VietQR, банк, наличные в офисе, адрес…"></textarea>
+  <button class="btn gray small" id="p-save">Сохранить реквизиты</button>
+
+  <div class="sec">ЗАЯВКИ ОТ ВАШИХ КЛИЕНТОВ</div>
+  <div id="orders"></div>
+  <button class="btn gray" id="p-logout" style="margin-top:20px">Выйти</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let CODE = localStorage.getItem("eh_partner_code") || "";
+const money = (v) => v == null ? "—" : "$" + (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, "");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const dt = (iso) => String(iso || "").replace("T", " ").slice(5, 16);
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on");
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on"), 2200); }
+
+async function open(code) {
+  const r = await fetch("/api/partner/cabinet?code=" + encodeURIComponent(code));
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || "Ошибка");
+  CODE = code;
+  localStorage.setItem("eh_partner_code", code);
+  const p = j.partner;
+  $("p-name").textContent = p.name;
+  $("p-meta").textContent = (p.contact ? p.contact + " · " : "") + "код " + p.code;
+  $("p-link").textContent = p.link;
+  $("p-rate").textContent = p.rate;
+  $("p-accrued").textContent = money(p.accrued);
+  $("p-settled").textContent = money(p.settled);
+  $("p-owed").textContent = money(p.owed);
+  $("p-payment").value = p.paymentInfo || "";
+  const RU = { new: "новая", in_progress: "в работе", done: "выполнена", paid: "оплачена", cancelled: "отменена" };
+  $("orders").innerHTML = j.orders.length ? j.orders.map((o) =>
+    '<div class="ord"><b>' + esc(o.service) + '</b>' +
+    '<div class="dt">' + dt(o.createdAt) + ' · ' + (RU[o.status] || o.status) + '</div>' +
+    (o.comment ? '<div class="who">💬 ' + esc(o.comment) + '</div>' : "") +
+    (o.amount ? '<div class="amt">Сумма клиента: <b>' + money(o.amount) + '</b> · ваша комиссия ≈ <b>' + money(Math.round(o.amount * p.rate) / 100) + '</b></div>' : "") +
+    '<span class="pill s-' + o.status + '">' + (RU[o.status] || o.status) + '</span></div>'
+  ).join("") : '<div class="empty"><div class="ei">📭</div><b>Заявок пока нет</b>' +
+    '<p>Клиенты приходят по вашей ссылке — их заявки появятся здесь и у менеджера в админ-панели.</p></div>';
+  $("login").style.display = "none";
+  $("cabinet").style.display = "";
+  window.scrollTo({ top: 0 });
+}
+function copyLink() {
+  const t = $("p-link").textContent;
+  try { navigator.clipboard.writeText(t).then(() => toast("Ссылка скопирована"), () => toast(t)); }
+  catch (e) { toast(t); }
+}
+$("go").onclick = () => {
+  const c = $("code").value.trim().toUpperCase();
+  if (!c) return;
+  open(c).catch((e) => { $("login-err").textContent = "⚠️ " + e.message; $("code").value = ""; });
+};
+$("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("go").onclick(); });
+$("p-save").onclick = async () => {
+  const r = await fetch("/api/partner/cabinet", { method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: CODE, paymentInfo: $("p-payment").value }) });
+  const j = await r.json();
+  toast(j.ok ? "Реквизиты сохранены — клиент увидит их, когда заявка будет выполнена" : (j.error || "Ошибка"));
+};
+$("p-logout").onclick = () => { localStorage.removeItem("eh_partner_code"); location.reload(); };
+if (CODE) { open(CODE).catch(() => { localStorage.removeItem("eh_partner_code"); }); }
+</script>
+</body>
+</html>

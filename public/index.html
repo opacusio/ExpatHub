@@ -11,7 +11,8 @@
     --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.14);
     --text: #F2F4F7; --muted: #9BA1AB; --faint: #6A707A;
     --blue: #3390EC; --blue2: #2E82D4; --blueSoft: rgba(51,144,236,.18);
-    --warn: #FFB454; --bad: #FF6B6B; --radius: 16px;
+    --warn: #FFB454; --warnSoft: rgba(255,180,84,.16); --bad: #FF6B6B; --badSoft: rgba(255,107,107,.16);
+    --good: #34C759; --goodSoft: rgba(52,199,89,.16); --radius: 16px;
     color-scheme: dark;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -171,6 +172,15 @@
     display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 8px;
     background: var(--blueSoft); color: #6CB0FF; font-size: 11.5px; font-weight: 700;
   }
+  .pill.s-in_progress { background: var(--warnSoft); color: var(--warn); }
+  .pill.s-done { background: rgba(255,180,84,.28); color: #FFD9A0; }
+  .pill.s-paid { background: var(--goodSoft); color: var(--good); }
+  .pill.s-cancelled { background: var(--badSoft); color: var(--bad); }
+  .paybox {
+    margin-top: 10px; background: var(--card2); border-radius: 10px; padding: 10px 12px;
+    font-size: 12px; line-height: 1.55; color: var(--muted);
+  }
+  .paybox b { color: var(--text); display: block; margin-bottom: 3px; font-size: 12.5px; }
   .empty { text-align: center; padding: 34px 20px; }
   .empty .ei { font-size: 40px; margin-bottom: 10px; }
   .empty b { font-size: 15px; }
@@ -423,10 +433,15 @@ try {
 
 // uid заявителя: telegram id из Mini App, иначе анонимный id из localStorage —
 // чтобы вкладка «Заявки» показывала только свои заявки на публичном аппе
+const TG = window.Telegram && window.Telegram.WebApp;
+const INIT_DATA = TG && TG.initData ? TG.initData : "";
+const START_PARAM = (TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param) || "";
+const TG_USER = (TG && TG.initDataUnsafe && TG.initDataUnsafe.user) || null;
+const escAttr = (s) => String(s || "").replace(/[&"]/g, (c) => ({ "&": "&amp;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const UID = (function () {
   try {
-    const t = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe;
-    if (t && t.user && t.user.id) return "tg" + t.user.id;
+    if (TG_USER && TG_USER.id) return "tg" + TG_USER.id;
   } catch (e) {}
   try {
     let v = localStorage.getItem("eh_uid");
@@ -515,8 +530,8 @@ function openCheckout(s) {
     '</div>' +
     '<div class="sec">ВАШИ ДАННЫЕ</div>' +
     '<form id="order-form" novalidate>' +
-      '<input class="inp" name="name" placeholder="Имя" autocomplete="name" required>' +
-      '<input class="inp" name="contact" placeholder="Telegram / телефон / WhatsApp" autocomplete="tel" required>' +
+      '<input class="inp" name="name" placeholder="Имя" autocomplete="name" value="' + escAttr(TG_USER && TG_USER.first_name) + '" required>' +
+      '<input class="inp" name="contact" placeholder="Telegram / телефон / WhatsApp" autocomplete="tel" value="' + (TG_USER && TG_USER.username ? "@" + escAttr(TG_USER.username) : "") + '" required>' +
       '<input class="inp" name="date" type="date" aria-label="Желаемая дата">' +
       '<textarea class="inp" name="comment" rows="2" placeholder="Комментарий: количество человек, сроки"></textarea>' +
       '<div class="pricerows">' +
@@ -546,7 +561,9 @@ async function submitOrder(e) {
     service: currentService ? currentService.title : "",
     name: f.name.value, contact: f.contact.value,
     date: f.date.value, comment: f.comment.value,
-    uid: UID
+    uid: UID,
+    initData: INIT_DATA,        // подписанные Telegram-данные: сервер верифицирует и регистрирует клиента
+    startParam: START_PARAM     // ref-код партнёра из ссылки ?startapp=ref_КОД
   };
   try {
     const r = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
@@ -568,21 +585,47 @@ function showOk(svc) {
 function closeModal() { document.getElementById("modal-bg").classList.remove("on"); }
 document.getElementById("modal-bg").onclick = (e) => { if (e.target.id === "modal-bg") closeModal(); };
 
+const STATUS_RU = { new: "новая", in_progress: "в работе", done: "выполнена", paid: "оплачена", cancelled: "отменена" };
+
+async function fetchMyOrders() {
+  // 1) проверенные Telegram-данные (initData) — заявки этого клиента с сервера;
+  // 2) резерв — старый uid-режим для анонимных посетителей
+  if (INIT_DATA) {
+    try {
+      const r = await fetch("/api/my/orders", { headers: { "X-Init-Data": INIT_DATA } });
+      if (r.ok) return await r.json();
+    } catch (e) {}
+  }
+  try {
+    const r = await fetch("/api/orders?uid=" + encodeURIComponent(UID));
+    if (r.ok) return await r.json();
+  } catch (e) {}
+  return [];
+}
+
 async function renderOrders() {
   let list = [];
-  try { const r = await fetch("/api/orders?uid=" + encodeURIComponent(UID)); if (r.ok) list = await r.json(); } catch (e) {}
+  try { list = await fetchMyOrders(); } catch (e) {}
   const box = document.getElementById("orders-list");
   if (!list.length) {
     box.innerHTML = '<div class="empty card"><div class="ei">📭</div><b>Пока нет заявок</b>' +
       '<p>Выберите услугу на главной — здесь появится статус обработки.</p></div>';
     return;
   }
-  box.innerHTML = list.slice().reverse().map((o) =>
-    '<div class="ord"><b>' + o.service + '</b><div class="dt">' +
-    (o.createdAt || "").replace("T", " ").slice(0, 16).replace("Z", "") + '</div>' +
-    '<div class="who">' + o.name + (o.contact ? " · " + o.contact : "") + '</div>' +
-    '<div class="pill">Статус: ' + o.status + '</div></div>'
-  ).join("");
+  box.innerHTML = list.slice().reverse().map((o) => {
+    let extra = "";
+    if (o.amount) extra += '<div class="who" style="color:var(--text)">Сумма: $' + esc(o.amount) + '</div>';
+    if (o.status === "done" && o.partner) {
+      extra += '<div class="paybox"><b>Оплата — партнёру «' + esc(o.partner.name) + '»</b>' +
+        esc(o.partner.paymentInfo || "реквизиты менеджер пришлёт в чат") + '</div>';
+    }
+    if (o.status === "paid") extra += '<div class="who" style="color:var(--good)">💚 Оплата подтверждена</div>';
+    return '<div class="ord"><b>' + esc(o.service) + '</b><div class="dt">' +
+      (o.createdAt || "").replace("T", " ").slice(0, 16).replace("Z", "") + '</div>' +
+      '<div class="who">' + esc(o.name) + (o.contact ? " · " + esc(o.contact) : "") + '</div>' +
+      extra +
+      '<div class="pill s-' + esc(o.status) + '">Статус: ' + (STATUS_RU[o.status] || esc(o.status)) + '</div></div>';
+  }).join("");
 }
 
 // вкладки

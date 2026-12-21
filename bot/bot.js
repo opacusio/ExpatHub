@@ -32,6 +32,8 @@ const ENV_PATH = path.join(__dirname, '.env');
 
 const TOKEN = (process.env.BOT_TOKEN || '').trim();
 const APP_API = (process.env.APP_API || 'http://127.0.0.1:3000/api/orders').trim();
+const APP_BASE = APP_API.replace(/\/api\/orders\/?$/, '');
+const ADMIN_TOKEN = (process.env.ADMIN_TOKEN || '').trim();
 if (!/^\d+:[A-Za-z0-9_-]+$/.test(TOKEN)) {
   console.error('[bot] BOT_TOKEN отсутствует или неверен (.env)');
   process.exit(1);
@@ -228,6 +230,25 @@ function partnerStats(code) {
   return { invited, orders: ordersN };
 }
 
+// ---------- API Mini App: единое хранилище заявок и партнёров ----------
+// server.js ведёт orders.json/partners.json (админ-панель и кабинет партнёра
+// читают то же самое). При недоступности API — локальные файлы как резерв.
+async function appFetch(pathname, opts = {}) {
+  if (!APP_BASE) return null;
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (ADMIN_TOKEN) headers['X-Admin-Token'] = ADMIN_TOKEN;
+    const res = await fetch(APP_BASE + pathname, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (_) { return null; }
+}
+
 // ---------- виза ----------
 async function setVisa(m, parsed) {
   const chatId = m.chat.id;
@@ -287,10 +308,9 @@ async function handleVisaDate(m, text) {
 async function handleOrderDetails(m, text) {
   const s = session.get(m.chat.id) || {};
   session.delete(m.chat.id);
-  const id = 'EXH-' + Date.now().toString(36).toUpperCase();
   const u0 = users[String(m.chat.id)];
   const order = {
-    id,
+    id: 'EXH-' + Date.now().toString(36).toUpperCase(),
     chatId: m.chat.id,
     name: m.from.first_name || '',
     username: m.from.username || '',
@@ -301,34 +321,49 @@ async function handleOrderDetails(m, text) {
     createdAt: new Date().toISOString(),
   };
   if (u0 && u0.ref) order.ref = u0.ref;
-  orders.push(order);
-  writeJson('orders.json', orders);
-  log(`order ${id} from chat ${m.chat.id} (${order.service})`);
-  // Дублируем в API Mini App (best effort)
+  // Единое хранилище: server.js ведёт orders.json (админ-панель видит эту заявку сразу)
+  let savedToApp = false;
   try {
     const res = await fetch(APP_API, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(ADMIN_TOKEN ? { 'X-Admin-Token': ADMIN_TOKEN } : {}) },
       body: JSON.stringify({
+        source: 'bot',
         service: order.service,
-        name: order.name + (order.username ? ' @' + order.username : ''),
+        serviceKey: order.serviceKey,
+        name: order.name,
+        username: order.username,
         contact: order.username ? '@' + order.username : 'chat ' + order.chatId,
         date: vnNowString().slice(0, 10),
         comment: order.details.slice(0, 300),
+        details: order.details,
+        chatId: order.chatId,
+        ref: order.ref || '',
+        uid: 'tg' + order.chatId,
       }),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(6000),
     });
-    log('order -> app api:', res.status);
+    if (res.ok) {
+      const j = await res.json();
+      if (j && j.ok && j.order && j.order.id) { order.id = j.order.id; savedToApp = true; }
+      log('order -> app api:', res.status, order.id);
+    }
   } catch (e) {
     log('order -> app api skipped:', e.message);
   }
+  if (!savedToApp) {
+    // API недоступен — локальный резерв, чтобы заявка не потерялась
+    orders.push(order);
+    writeJson('orders.json', orders);
+  }
+  log(`order ${order.id} from chat ${m.chat.id} (${order.service})`);
   await send(m.chat.id,
-    `✅ Заявка ${id} принята!\n\n` +
+    `✅ Заявка ${order.id} принята!\n\n` +
     `Услуга: ${order.service}\n` +
     `Менеджер свяжется с вами в течение рабочего дня (9:00–19:00, Нячанг).\n\n` +
     `Что-то добавить? Просто напишите сюда — сообщение дойдёт до менеджера.`);
   await notifyAdmin(
-    `🆕 Новая заявка ${id}\n` +
+    `🆕 Новая заявка ${order.id}\n` +
     `От: ${order.name}${order.username ? ' @' + order.username : ''} (chat ${order.chatId})\n` +
     `Услуга: ${order.service}\n` +
     (order.ref ? `🔗 Партнёр: ${partnerName(order.ref)} (${order.ref})\n` : '') +
@@ -384,7 +419,7 @@ async function ensureAdmin(m) {
     fs.writeFileSync(ENV_PATH, env);
   } catch (e) { log('env write failed:', e.message); }
   log(`ADMIN assigned: chat ${m.chat.id} (${m.from.username || m.from.first_name})`);
-  await send(m.chat.id, '🔑 Вы назначены владельцем бота.\nАдмин-команды: /orders — заявки, /reminders — напоминания, /users — пользователи.');
+  await send(m.chat.id, '🔑 Вы назначены владельцем бота.\nАдмин-панель: /admin — заявки, оплаты, комиссия партнёров.\nКоманды: /orders /money /partners /reminders /users.');
 }
 
 async function handleCommand(m, text) {
@@ -413,6 +448,7 @@ async function handleCommand(m, text) {
       session.delete(chatId);
       return send(chatId, 'Ок, отменил. /start — меню.');
     case '/orders': return adminOrders(m);
+    case '/admin': return adminPanel(m);
     case '/paid': return adminPaid(m, text);
     case '/money': return adminMoney(m, text);
     case '/reminders': return adminReminders(m);
@@ -436,13 +472,30 @@ async function handleCommand(m, text) {
 
 // ---------- админ ----------
 function isAdmin(m) { return adminId() !== null && m.chat.id === adminId(); }
+const STATUS_RU = { new: 'новая', in_progress: 'в работе', done: 'выполнена', paid: 'оплачена', cancelled: 'отменена' };
+async function adminPanel(m) {
+  if (!isAdmin(m)) return;
+  return send(m.chat.id,
+    '🛠 Админ-панель ExpatHub — заявки, статусы, суммы и комиссия партнёров.\n\n' +
+    'Пароль — ADMIN_TOKEN из bot/.env.\nКоманды здесь: /orders — заявки, /paid ID сумма — оплата, /money — сводка, /partners — партнёры.',
+    [[{ text: '🛠 Открыть админ-панель', web_app: { url: APP_URL + '/admin' } }],
+     [{ text: '📱 Приложение', web_app: { url: APP_URL } }]]);
+}
 async function adminOrders(m) {
   if (!isAdmin(m)) return;
-  if (!orders.length) return send(m.chat.id, 'Заявок пока нет.');
-  const last = orders.slice(-10).reverse();
+  let list = null;
+  const st = await appFetch('/api/admin/state');
+  if (st && st.ok) list = st.orders;
+  else list = orders.concat(readAppOrders());
+  if (!list.length) return send(m.chat.id, 'Заявок пока нет.');
+  const last = list.slice(-10).reverse();
   return send(m.chat.id, '📋 Последние заявки:\n\n' + last.map((o) =>
-    `${o.id} • ${o.service}\nОт: ${o.name}${o.username ? ' @' + o.username : ''} (chat ${o.chatId})\n${String(o.details).slice(0, 120)}\n${o.createdAt.replace('T', ' ').slice(0, 16)} UTC`
-  ).join('\n\n'));
+    `${o.id} • ${o.service}\n` +
+    `От: ${o.name || '—'}${o.username ? ' @' + o.username : ''}\n` +
+    `Статус: ${STATUS_RU[o.status] || o.status}${o.amount ? ' • ' + moneyStr(o.amount) : ''}${o.ref ? ' • ' + partnerName(o.ref) : ''}\n` +
+    `${String(o.details || o.comment || '').slice(0, 100)}\n` +
+    `${String(o.createdAt).replace('T', ' ').slice(5, 16)} (Нячанг)`
+  ).join('\n\n') + '\n\n💰 Оплата: /paid ID сумма\n🛠 Панель: /admin');
 }
 async function adminReminders(m) {
   if (!isAdmin(m)) return;
@@ -462,21 +515,30 @@ async function adminUsers(m) {
 // ---------- партнёры: админ ----------
 async function adminPartners(m) {
   if (!isAdmin(m)) return;
-  if (!partners.length) {
+  const st = await appFetch('/api/admin/state');
+  let list, ordersList;
+  if (st && st.ok) { list = st.partners; ordersList = st.orders; }
+  else { list = partners; ordersList = orders; }
+  if (!list.length) {
     return send(m.chat.id,
       '🤝 Партнёров пока нет.\n\n' +
       'Подключить: /partner_add Название [@контакт]\n' +
       'Заявки от бизнеса приходят командой /partner.');
   }
-  const rows = partners.map((p) => {
-    const st = partnerStats(p.code);
-    const paidList = orders.filter((o) => o.ref === p.code && o.paid);
-    const owed = paidList.reduce((s, o) => s + o.paid.amount * ((p.rate == null ? 10 : p.rate) / 100), 0);
-    return `🔗 ${p.code} • ${p.name}${p.contact ? ' ' + p.contact : ''}\n    приглашено: ${st.invited} • заявок: ${st.orders} • оплачено: ${paidList.length} • ставка: ${p.rate == null ? 10 : p.rate}% • комиссия: ${moneyStr(owed)}`;
+  const rows = list.map((p) => {
+    const invited = Object.values(users).filter((u) => u.ref === p.code).length;
+    const accrued = ordersList.filter((o) => o.ref === p.code && o.status === 'paid')
+      .reduce((s, o) => s + (o.commission != null ? o.commission : (o.amount || 0) * ((p.rate == null ? 10 : p.rate) / 100)), 0);
+    const owed = accrued - (p.settled || 0);
+    const n = ordersList.filter((o) => o.ref === p.code).length;
+    const paidN = ordersList.filter((o) => o.ref === p.code && o.status === 'paid').length;
+    return `🔗 ${p.code} • ${p.name}${p.contact ? ' ' + p.contact : ''}\n` +
+      `    приглашено: ${invited} • заявок: ${n} • оплачено: ${paidN} • ставка: ${p.rate == null ? 10 : p.rate}%\n` +
+      `    комиссия: начислено ${moneyStr(accrued)} • получено ${moneyStr(p.settled || 0)} • долг ${moneyStr(owed)}`;
   });
   return send(m.chat.id,
     '🤝 Партнёры:\n\n' + rows.join('\n') +
-    '\n\nДобавить: /partner_add Название [@контакт]\nУдалить: /partner_del КОД\nСсылка партнёра: https://t.me/' + BOT_USERNAME + '?start=ref_КОД');
+    '\n\nДобавить: /partner_add Название [@контакт]\nСтавка: /partner_rate КОД 15\nУдалить: /partner_del КОД\nКабинет партнёра: ' + APP_URL + '/partner\nПанель: ' + APP_URL + '/admin');
 }
 async function adminPartnerAdd(m, text) {
   if (!isAdmin(m)) return;
@@ -487,6 +549,17 @@ async function adminPartnerAdd(m, text) {
   let contact = '';
   if (parts.length > 1 && /^[@+]\w/.test(parts[parts.length - 1])) contact = parts.pop();
   const name = parts.join(' ').slice(0, 60);
+  const api = await appFetch('/api/admin/partners', { method: 'POST', body: { name, contact } });
+  if (api && api.ok) {
+    const p = api.partner;
+    log(`partner added: ${p.code} (${p.name})`);
+    return send(m.chat.id,
+      `✅ Партнёр «${p.name}» подключён.\n\n` +
+      `Код: ${p.code}\nСсылка для клиентов:\n${api.link}\n\n` +
+      `Кабинет партнёра: ${APP_URL}/partner (вход по коду ${p.code})\n` +
+      `Ставка комиссии: /partner_rate ${p.code} 15\nУдалить: /partner_del ${p.code}`);
+  }
+  // локальный резерв (API недоступен)
   let code;
   do {
     code = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
@@ -495,21 +568,22 @@ async function adminPartnerAdd(m, text) {
   partners.push({ code, name, contact, createdAt: new Date().toISOString() });
   savePartners();
   const link = `https://t.me/${BOT_USERNAME}?start=ref_${code}`;
-  log(`partner added: ${code} (${name})`);
+  log(`partner added (local): ${code} (${name})`);
   return send(m.chat.id,
-    `✅ Партнёр «${name}» подключён.\n\n` +
+    `✅ Партнёр «${name}» подключён (локально).\n\n` +
     `Код: ${code}\nСсылка для клиентов:\n${link}\n\n` +
-    `Ссылку и QR передайте партнёру: клиент открывает бота по ней — в /partners у вас растут «приглашено» и «заявок».\n` +
-    `Удалить: /partner_del ${code}`);
+    `⚠️ API недоступен — партнёр сохранён в bot/data/partners.json.`);
 }
 async function adminPartnerDel(m, text) {
   if (!isAdmin(m)) return;
   const code = (text.split(/\s+/)[1] || '').toUpperCase();
+  const api = await appFetch('/api/admin/partners/delete', { method: 'POST', body: { code } });
+  if (api && api.ok) return send(m.chat.id, `🗑 Партнёр «${api.removed}» (${code}) отключён — новые переходы по его ссылке больше не учитываются.`);
   const i = partners.findIndex((p) => p.code === code);
   if (i < 0) return send(m.chat.id, 'Код не найден. /partners — список.');
   const p = partners.splice(i, 1)[0];
   savePartners();
-  return send(m.chat.id, `🗑 Партнёр «${p.name}» (${p.code}) отключён — новые переходы по его ссылке больше не учитываются.`);
+  return send(m.chat.id, `🗑 Партнёр «${p.name}» (${p.code}) отключён (локально).`);
 }
 
 // ---------- оплаты: админ ----------
@@ -548,20 +622,35 @@ async function adminPaid(m, text) {
   if (!isAdmin(m)) return;
   const parts = text.split(/\s+/).slice(1).filter(Boolean);
   if (!parts.length) {
-    const unpaid = allOrders().filter((o) => !o.paid).slice(-10).reverse();
+    let unpaid;
+    const st = await appFetch('/api/admin/state');
+    if (st && st.ok) unpaid = st.orders.filter((o) => o.status !== 'paid' && o.status !== 'cancelled');
+    else unpaid = allOrders().filter((o) => !o.paid);
     if (!unpaid.length) return send(m.chat.id, 'Неоплаченных заявок нет.\n\nФормат: /paid ID сумма [stars|usdt|cash|card]');
-    return send(m.chat.id, '💸 Неоплаченные (последние 10):\n\n' + unpaid.map((o) => `${o.id} • ${o.service} • ${String(o.createdAt).slice(0, 10)}`).join('\n') + '\n\nОтметить оплату: /paid ID 25 usdt');
+    return send(m.chat.id, '💸 Без оплаты (последние 10):\n\n' + unpaid.slice(-10).reverse().map((o) =>
+      `${o.id} • ${o.service}${o.ref ? ' • ' + partnerName(o.ref) : ''}`).join('\n') +
+      '\n\nОтметить: /paid ID 25 cash');
   }
   const found = findOrder(parts[0]);
   if (!found) return send(m.chat.id, 'Заявка не найдена. /paid — список неоплаченных.');
   const amount = parseMoney(parts[1]);
-  if (amount === null) return send(m.chat.id, 'Сумма не распознана. Пример: /paid EXH-ABC123 25 usdt (сумма в USD).');
+  if (amount === null) return send(m.chat.id, 'Сумма не распознана. Пример: /paid EXH-ABC123 25 cash (сумма в USD).');
   const method = normMethod(parts[2]);
   if (parts[2] && !method) return send(m.chat.id, 'Метод: stars, usdt, cash, card.');
+  // через API — тогда админ-панель и кабинет партнёра видят то же самое
+  const api = await appFetch('/api/orders', { method: 'PATCH', body: { id: found.o.id, amount, status: 'paid', method: method || 'cash' } });
+  if (api && api.ok) {
+    const p = api.partner;
+    log(`order ${found.o.id} paid ${amount} via api`);
+    return send(m.chat.id, `✅ ${found.o.id} — ${found.o.service}: получено ${moneyStr(amount)} (${PAY_METHODS[api.order.method] || api.order.method})` +
+      (p ? `\n🔗 Партнёр ${p.name} (${p.code}): комиссия ${moneyStr(p.commission)} (ставка ${p.rate}%)` : '') +
+      (api.order.chatId ? '\n👤 Клиент уведомлён в чате' : '') + '\n\nСводка: /money');
+  }
+  // локальный резерв
   const o = found.o;
   o.paid = { amount, method: method || 'card', paidAt: vnNowString() };
   found.save();
-  log(`order ${o.id} paid ${amount} ${o.paid.method}`);
+  log(`order ${o.id} paid ${amount} ${o.paid.method} (local)`);
   let extra = '';
   const p = o.ref ? partners.find((x) => x.code === o.ref) : null;
   if (p) extra = `\n🔗 Партнёр ${p.name} (${p.code}): комиссия к выплате ${moneyStr(amount * ((p.rate == null ? 10 : p.rate) / 100))} (ставка ${p.rate == null ? 10 : p.rate}%)`;
@@ -571,35 +660,54 @@ async function adminMoney(m, text) {
   if (!isAdmin(m)) return;
   const arg = (text.split(/\s+/)[1] || '').trim();
   const ym = /^\d{4}-\d{2}$/.test(arg) ? arg : vnNowString().slice(0, 7);
-  const paid = allOrders().filter((o) => o.paid && String(o.paid.paidAt || '').slice(0, 7) === ym);
+  let list, partnersList;
+  const st = await appFetch('/api/admin/state');
+  if (st && st.ok) { list = st.orders; partnersList = st.partners; }
+  else { list = allOrders(); partnersList = partners; }
+  const paid = list.filter((o) => {
+    if (!o.amount) return false;
+    const when = o.paidAt || (o.paid && o.paid.paidAt) || '';
+    return o.status === 'paid' && String(when).slice(0, 7) === ym;
+  });
   const byMethod = {};
-  for (const o of paid) byMethod[o.paid.method] = (byMethod[o.paid.method] || 0) + o.paid.amount;
-  const total = paid.reduce((s, o) => s + o.paid.amount, 0);
-  const unpaidN = allOrders().filter((o) => !o.paid).length;
-  let out = `💰 Оплаты за ${ym}\n\nПолучено: ${moneyStr(total)} (${paid.length} заявок)\n`;
+  for (const o of paid) { const k = o.method || (o.paid && o.paid.method) || 'cash'; byMethod[k] = (byMethod[k] || 0) + o.amount; }
+  const total = paid.reduce((s, o) => s + o.amount, 0);
+  const unpaidN = list.filter((o) => o.status !== 'paid' && o.status !== 'cancelled' && !o.paid).length;
+  let out = `💰 Оплаты за ${ym}\n\nСумма заказов клиентов: ${moneyStr(total)} (${paid.length} заявок)\n`;
   const bm = Object.entries(byMethod);
   if (bm.length) out += bm.map(([k, v]) => `   ${PAY_METHODS[k] || k}: ${moneyStr(v)}`).join('\n') + '\n';
-  out += `\nНе оплачено (всего, все месяцы): ${unpaidN}`;
+  out += `\nБез оплаты: ${unpaidN}`;
   const perPartner = {};
   for (const o of paid) {
     if (!o.ref) continue;
-    const p = partners.find((x) => x.code === o.ref);
-    perPartner[o.ref] = (perPartner[o.ref] || 0) + o.paid.amount * ((p && p.rate != null ? p.rate : 10) / 100);
+    const p = partnersList.find((x) => x.code === o.ref);
+    const rate = p ? (p.rate == null ? 10 : p.rate) : 10;
+    perPartner[o.ref] = (perPartner[o.ref] || 0) + (o.commission != null ? o.commission : o.amount * rate / 100);
   }
   const pk = Object.entries(perPartner);
-  if (pk.length) out += '\n\nПартнёрам к выплате за ' + ym + ':\n' + pk.map(([c, v]) => `   ${partnerName(c)} (${c}): ${moneyStr(v)}`).join('\n');
+  if (pk.length) out += '\n\nКомиссия партнёров за ' + ym + ':\n' + pk.map(([c, v]) => `   ${partnerName(c)} (${c}): ${moneyStr(v)}`).join('\n');
+  const debts = partnersList.map((p) => {
+    const accrued = list.filter((o) => o.ref === p.code && o.status === 'paid')
+      .reduce((s, o) => s + (o.commission != null ? o.commission : (o.amount || 0) * ((p.rate == null ? 10 : p.rate) / 100)), 0);
+    return { name: p.name, code: p.code, owed: accrued - (p.settled || 0) };
+  }).filter((x) => Math.abs(x.owed) > 0.004);
+  if (debts.length) out += '\n\nДолг партнёров перед ExpatHub:\n' + debts.map((d) => `   ${d.name} (${d.code}): ${moneyStr(d.owed)}`).join('\n');
+  out += '\n\nПолный учёт: ' + APP_URL + '/admin';
   return send(m.chat.id, out);
 }
 async function adminPartnerRate(m, text) {
   if (!isAdmin(m)) return;
   const [codeRaw, rateRaw] = text.split(/\s+/).slice(1);
-  const p = partners.find((x) => x.code === String(codeRaw || '').toUpperCase());
+  const code = String(codeRaw || '').toUpperCase();
+  const api = await appFetch('/api/admin/partners', { method: 'PATCH', body: { code, rate: String(rateRaw || '') } });
+  if (api && api.ok) return send(m.chat.id, `✅ Ставка для ${api.partner.name} (${api.partner.code}): ${api.partner.rate}%`);
+  const p = partners.find((x) => x.code === code);
   if (!p) return send(m.chat.id, 'Формат: /partner_rate КОД 15 — задать процент комиссии партнёру.');
   const r = parseFloat(String(rateRaw || '').replace('%', '').replace(',', '.'));
   if (!isFinite(r) || r < 0 || r > 90) return send(m.chat.id, 'Ставка: число 0–90 (%).');
   p.rate = r;
   savePartners();
-  return send(m.chat.id, `✅ Ставка для ${p.name} (${p.code}): ${r}%`);
+  return send(m.chat.id, `✅ Ставка для ${p.name} (${p.code}): ${r}% (локально)`);
 }
 
 // ---------- колбэки ----------

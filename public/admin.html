@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ExpatHub — Админ-панель</title>
+<style>
+  :root {
+    --bg: #0E0F11; --card: #1A1D21; --card2: #23262B; --line: rgba(255,255,255,.08);
+    --line2: rgba(255,255,255,.14); --text: #F2F4F7; --muted: #9BA1AB; --faint: #6A707A;
+    --blue: #3390EC; --blueSoft: rgba(51,144,236,.18); --good: #34C759; --goodSoft: rgba(52,199,89,.16);
+    --warn: #FFB454; --warnSoft: rgba(255,180,84,.16); --bad: #FF6B6B; --badSoft: rgba(255,107,107,.16);
+    --radius: 14px; color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { background: var(--bg); color: var(--text);
+    font-family: -apple-system, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    max-width: 760px; margin: 0 auto; padding: 0 14px 60px; }
+  button, input, textarea, select { font-family: inherit; }
+  h1 { font-size: 19px; font-weight: 800; padding: 18px 2px 4px; }
+  .sub { font-size: 12px; color: var(--muted); padding: 0 2px 14px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn { border: none; border-radius: 10px; background: var(--blue); color: #fff;
+    font-size: 13.5px; font-weight: 700; padding: 10px 14px; cursor: pointer; }
+  .btn:active { opacity: .85; }
+  .btn.gray { background: var(--card2); color: var(--text); }
+  .btn.danger { background: var(--badSoft); color: var(--bad); }
+  .btn.small { padding: 7px 11px; font-size: 12.5px; }
+  .btn[disabled] { opacity: .55; }
+  .inp { background: var(--card); border: 1px solid var(--line2); border-radius: 10px;
+    padding: 10px 12px; color: var(--text); font-size: 14px; width: 100%; }
+  .inp:focus { outline: none; border-color: var(--blue); }
+  .inp::placeholder { color: var(--faint); }
+  select.inp { width: auto; }
+  textarea.inp { resize: vertical; }
+
+  /* авторизация */
+  #auth { max-width: 340px; margin: 60px auto 0; text-align: center; }
+  #auth .logo { width: 62px; height: 62px; border-radius: 18px; margin: 0 auto 12px;
+    background: var(--blue); display: flex; align-items: center; justify-content: center;
+    font-size: 27px; font-weight: 800; }
+  #auth p { font-size: 13px; color: var(--muted); margin: 10px 0 14px; line-height: 1.5; }
+
+  /* сводка */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .stat { background: var(--card); border-radius: var(--radius); padding: 12px 14px; }
+  .stat b { display: block; font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+  .stat span { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .stat.acc b { color: var(--warn); } .stat.owed b { color: var(--bad); } .stat.got b { color: var(--good); }
+
+  .tabs { display: flex; gap: 8px; margin: 4px 0 14px; }
+  .tabs button { flex: 1; border: none; border-radius: 11px; padding: 11px; cursor: pointer;
+    background: var(--card); color: var(--muted); font-size: 13.5px; font-weight: 700; }
+  .tabs button.on { background: var(--blueSoft); color: #6CB0FF; }
+
+  .card { background: var(--card); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .card .top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .card .top b { font-size: 14.5px; }
+  .card .id { color: var(--faint); font-size: 11.5px; font-weight: 700; letter-spacing: .04em; }
+  .card .meta { font-size: 12.5px; color: var(--muted); margin-top: 5px; line-height: 1.5; }
+  .card .meta b { color: var(--text); }
+  .pill { display: inline-block; padding: 3px 9px; border-radius: 8px; font-size: 11px; font-weight: 800; }
+  .pill.s-new { background: var(--blueSoft); color: #6CB0FF; }
+  .pill.s-in_progress { background: var(--warnSoft); color: var(--warn); }
+  .pill.s-done { background: rgba(255,180,84,.28); color: #FFD9A0; }
+  .pill.s-paid { background: var(--goodSoft); color: var(--good); }
+  .pill.s-cancelled { background: var(--badSoft); color: var(--bad); }
+  .controls { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; align-items: center; }
+  .controls input.amount { width: 110px; }
+  .controls select { flex: 1; min-width: 130px; }
+  .divider { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
+
+  .partner .link { font-size: 12px; color: #6CB0FF; word-break: break-all; cursor: pointer; }
+  .kv { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .kv .k { background: var(--card2); border-radius: 8px; padding: 5px 9px; font-size: 11.5px; color: var(--muted); }
+  .kv .k b { color: var(--text); }
+  .empty { text-align: center; color: var(--muted); padding: 30px 10px; font-size: 13px; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: var(--card2); border: 1px solid var(--line2); color: var(--text);
+    border-radius: 12px; padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 50; }
+  .toast.on { opacity: 1; }
+  .filterbar { display: flex; gap: 8px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+
+<div id="auth">
+  <div class="logo">E</div>
+  <h1>Админ-панель ExpatHub</h1>
+  <p>Введите пароль администратора (ADMIN_TOKEN).<br>Он хранится только в этом браузере.</p>
+  <input class="inp" type="password" id="pw" placeholder="Пароль" style="text-align:center">
+  <button class="btn" id="pw-go" style="width:100%;margin-top:10px">Войти</button>
+</div>
+
+<div id="app" style="display:none">
+  <h1>Админ-панель <span style="font-size:12px;color:var(--muted);font-weight:600">ExpatHub</span></h1>
+  <div class="sub" id="month-label"></div>
+  <div class="stats">
+    <div class="stat"><b id="st-paid-n">—</b><span>оплачено заявок за месяц</span></div>
+    <div class="stat"><b id="st-paid-sum">—</b><span>сумма заказов клиентов</span></div>
+    <div class="stat acc"><b id="st-accrued">—</b><span>комиссия начислена</span></div>
+    <div class="stat got"><b id="st-settled">—</b><span>комиссия получена</span></div>
+    <div class="stat owed"><b id="st-owed">—</b><span>партнёры должны</span></div>
+    <div class="stat"><b id="st-clients">—</b><span>клиентов зарегистрировано</span></div>
+  </div>
+  <div class="tabs">
+    <button class="on" id="tab-orders">📋 Заявки</button>
+    <button id="tab-partners">🤝 Партнёры</button>
+  </div>
+
+  <div id="view-orders">
+    <div class="filterbar">
+      <select class="inp" id="f-status">
+        <option value="">Все статусы</option>
+        <option value="new">новые</option>
+        <option value="in_progress">в работе</option>
+        <option value="done">выполнены (ждут оплату)</option>
+        <option value="paid">оплачены</option>
+        <option value="cancelled">отменены</option>
+      </select>
+      <button class="btn gray small" id="refresh">Обновить</button>
+    </div>
+    <div id="orders"></div>
+  </div>
+
+  <div id="view-partners" style="display:none">
+    <div class="card">
+      <b>➕ Добавить партнёра</b>
+      <div class="controls" style="margin-top:8px">
+        <input class="inp" id="p-name" placeholder="Название (отель, агентство…)" style="flex:2;min-width:180px">
+        <input class="inp" id="p-contact" placeholder="@контакт" style="flex:1;min-width:120px">
+        <input class="inp" id="p-rate" placeholder="%, напр. 15" style="width:110px">
+      </div>
+      <div class="controls">
+        <input class="inp" id="p-payment" placeholder="Реквизиты для оплаты клиентом (VietQR, карта, наличные…)" style="flex:1;min-width:220px">
+        <button class="btn" id="p-add">Создать</button>
+      </div>
+    </div>
+    <div id="partners"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let TOKEN = localStorage.getItem("eh_admin_token") || "";
+let STATE = null;
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on");
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on"), 2400); }
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", "X-Admin-Token": TOKEN, ...(opts.headers || {}) } });
+  if (r.status === 403) { logout(); throw new Error("forbidden"); }
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || "Ошибка сервера");
+  return j;
+}
+const money = (v) => v == null ? "—" : "$" + (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, "");
+const RU = { new: "новая", in_progress: "в работе", done: "выполнена", paid: "оплачена", cancelled: "отменена" };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const dt = (iso) => String(iso || "").replace("T", " ").slice(5, 16);
+
+function logout() { TOKEN = ""; localStorage.removeItem("eh_admin_token"); location.reload(); }
+
+async function load() {
+  STATE = await api("/api/admin/state");
+  renderStats(); renderOrders(); renderPartners();
+}
+function renderStats() {
+  const m = STATE.month;
+  $("month-label").textContent = "Сводка за " + m.ym + " · модель: клиент платит партнёру, ExpatHub получает комиссию";
+  $("st-paid-n").textContent = m.paidCount;
+  $("st-paid-sum").textContent = money(m.paidSum);
+  $("st-accrued").textContent = money(m.accrued);
+  $("st-settled").textContent = money(m.settled);
+  $("st-owed").textContent = money(m.owed);
+  $("st-clients").textContent = STATE.clientsCount;
+}
+
+function renderOrders() {
+  const f = $("f-status").value;
+  const list = STATE.orders.filter((o) => !f || o.status === f).slice().reverse();
+  $("orders").innerHTML = list.length ? list.map((o) => {
+    const p = o.ref ? (STATE.partners.find((x) => x.code === o.ref) || {}) : null;
+    return '<div class="card">' +
+      '<div class="top"><b>' + esc(o.service) + '</b><span><span class="pill s-' + o.status + '">' + (RU[o.status] || o.status) + '</span> <span class="id">' + esc(o.id) + '</span></span></div>' +
+      '<div class="meta">' + dt(o.createdAt) + ' · <b>' + esc(o.name) + '</b>' + (o.contact ? " · " + esc(o.contact) : "") +
+        (o.username ? " · @" + esc(o.username) : "") + (p ? '<br>Партнёр: <b>' + esc(p.name) + '</b> (' + esc(p.code) + '), ставка ' + p.rate + '%' : "") +
+        (o.comment ? '<br>💬 ' + esc(o.comment) : "") + (o.details && !o.comment ? '<br>💬 ' + esc(o.details).slice(0, 160) : "") +
+        (o.commission ? '<br>Комиссия: <b>' + money(o.commission) + "</b> (" + dt(o.paidAt) + ")" : "") + '</div>' +
+      '<div class="controls">' +
+        '<input class="inp amount" type="number" step="0.01" min="0" placeholder="Сумма $" id="a-' + esc(o.id) + '" value="' + (o.amount ?? "") + '">' +
+        '<select class="inp" id="s-' + esc(o.id) + '">' +
+          Object.entries(RU).map(([k, v]) => '<option value="' + k + '"' + (k === o.status ? " selected" : "") + '>' + v + '</option>').join("") +
+        '</select>' +
+        '<button class="btn small" onclick="saveOrder(\'' + esc(o.id) + '\')">Сохранить</button>' +
+        '<button class="btn danger small" onclick="delOrder(\'' + esc(o.id) + '\')">Удалить</button>' +
+      '</div></div>';
+  }).join("") : '<div class="empty">Заявок пока нет. Новые появятся здесь автоматически — из мини-аппа и из бота.</div>';
+}
+
+async function saveOrder(id) {
+  const amount = $("a-" + id).value;
+  const status = $("s-" + id).value;
+  try {
+    const j = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id, amount: amount === "" ? undefined : amount, status }) });
+    if (j.partner) toast("Оплата " + id + " ✓ комиссия " + money(j.partner.commission) + " → " + j.partner.name);
+    else toast(id + " сохранено" + (j.order.chatId ? ", клиент уведомлён" : ""));
+    await load();
+  } catch (e) { toast(e.message === "forbidden" ? "Сессия истекла" : e.message); }
+}
+async function delOrder(id) {
+  if (!confirm("Удалить заявку " + id + "?")) return;
+  try { await api("/api/admin/orders/delete", { method: "POST", body: JSON.stringify({ id }) }); toast("Удалено"); await load(); }
+  catch (e) { toast(e.message); }
+}
+
+function renderPartners() {
+  const ps = STATE.partners;
+  $("partners").innerHTML = (ps.length ? ps.map((p) =>
+    '<div class="card partner">' +
+      '<div class="top"><b>' + esc(p.name) + '</b><span class="id">' + esc(p.code) + '</span></div>' +
+      '<div class="meta">' + (p.contact ? esc(p.contact) + " · " : "") + "подключён " + dt(p.createdAt) + '</div>' +
+      '<div class="link" onclick="copy(\'' + esc(p.link || ("https://t.me/Exspathub_bot?start=ref_" + p.code)) + '\')">🔗 https://t.me/Exspathub_bot?start=ref_' + esc(p.code) + '</div>' +
+      '<div class="kv">' +
+        '<span class="k">заявок: <b>' + p.ordersCount + '</b></span>' +
+        '<span class="k">оплачено: <b>' + p.paidOrders + '</b></span>' +
+        '<span class="k">комиссия начислено: <b>' + money(p.accrued) + '</b></span>' +
+        '<span class="k">получено: <b>' + money(p.settled) + '</b></span>' +
+        '<span class="k">долг: <b style="color:' + (p.owed > 0 ? "var(--bad)" : "var(--good)") + '">' + money(p.owed) + '</b></span>' +
+      '</div>' +
+      '<div class="controls">' +
+        '<input class="inp" style="width:90px" type="number" min="0" max="90" placeholder="%" value="' + p.rate + '" id="r-' + esc(p.code) + '">' +
+        '<input class="inp" style="flex:1;min-width:180px" placeholder="Реквизиты для клиентов" value="' + esc(p.paymentInfo) + '" id="pay-' + esc(p.code) + '">' +
+        '<button class="btn small" onclick="savePartner(\'' + esc(p.code) + '\')">Сохранить</button>' +
+        '<button class="btn gray small" onclick="settle(\'' + esc(p.code) + '\')">Комиссия получена</button>' +
+        '<button class="btn danger small" onclick="delPartner(\'' + esc(p.code) + '\')">Удалить</button>' +
+      '</div></div>'
+  ).join("") : '<div class="empty">Партнёров нет. Добавьте первого — клиент пришлётся по ссылке с кодом.</div>');
+}
+
+async function savePartner(code) {
+  try {
+    await api("/api/admin/partners", { method: "PATCH", body: JSON.stringify({
+      code, rate: $("r-" + code).value, paymentInfo: $("pay-" + code).value }) });
+    toast("Партнёр " + code + " сохранён"); await load();
+  } catch (e) { toast(e.message); }
+}
+async function settle(code) {
+  const p = STATE.partners.find((x) => x.code === code);
+  const v = prompt("Сколько комиссии получил от " + (p ? p.name : code) + "? (USD)", p && p.owed > 0 ? p.owed : "");
+  if (!v) return;
+  try { await api("/api/admin/settle", { method: "POST", body: JSON.stringify({ code, amount: v }) }); toast("Комиссия от " + code + " отмечена"); await load(); }
+  catch (e) { toast(e.message); }
+}
+async function delPartner(code) {
+  if (!confirm("Отключить партнёра " + code + "? Новые переходы по ссылке не будут учитываться.")) return;
+  try { await api("/api/admin/partners/delete", { method: "POST", body: JSON.stringify({ code }) }); toast("Партнёр отключён"); await load(); }
+  catch (e) { toast(e.message); }
+}
+async function addPartner() {
+  const name = $("p-name").value.trim();
+  if (!name) { $("p-name").focus(); return; }
+  try {
+    const j = await api("/api/admin/partners", { method: "POST", body: JSON.stringify({
+      name, contact: $("p-contact").value.trim(), rate: $("p-rate").value.trim(), paymentInfo: $("p-payment").value.trim() }) });
+    $("p-name").value = $("p-contact").value = $("p-rate").value = $("p-payment").value = "";
+    copy(j.link); toast("Партнёр создан, код " + j.partner.code + " — ссылка скопирована");
+    await load();
+  } catch (e) { toast(e.message); }
+}
+function copy(t) {
+  try { navigator.clipboard.writeText(t).then(() => toast("Скопировано: " + t), () => {}); }
+  catch (e) { toast(t); }
+}
+
+$("tab-orders").onclick = () => { $("tab-orders").classList.add("on"); $("tab-partners").classList.remove("on");
+  $("view-orders").style.display = ""; $("view-partners").style.display = "none"; };
+$("tab-partners").onclick = () => { $("tab-partners").classList.add("on"); $("tab-orders").classList.remove("on");
+  $("view-partners").style.display = ""; $("view-orders").style.display = "none"; };
+$("refresh").onclick = () => load().catch((e) => toast(e.message));
+$("f-status").onchange = renderOrders;
+$("p-add").onclick = addPartner;
+
+async function tryLogin(token) {
+  TOKEN = token;
+  await api("/api/admin/state");
+  localStorage.setItem("eh_admin_token", token);
+  $("auth").style.display = "none"; $("app").style.display = "";
+  await load();
+}
+async function initAuth() {
+  if (TOKEN) { try { await tryLogin(TOKEN); return; } catch (e) { if (e.message !== "forbidden") toast(e.message); } }
+  $("pw-go").onclick = () => { const v = $("pw").value.trim(); if (!v) return;
+    tryLogin(v).catch(() => { toast("Неверный пароль"); $("pw").value = ""; }); };
+  $("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") $("pw-go").onclick(); });
+}
+initAuth();
+</script>
+</body>
+</html>

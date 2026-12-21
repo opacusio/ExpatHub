@@ -5,6 +5,8 @@
 
 # Данные пользователей (не публикуем)
 orders.json
+partners.json
+clients.json
 bot/data/
 *.json.tmp
 
