@@ -35,12 +35,23 @@ node bot.js
 - `.env`, `bot/data/`, `orders.json` в `.gitignore` — токены и персональные данные в репозиторий не попадают.
 - При утечке токена бота: BotFather → `/revoke` → новый токен → обновить `.env` → перезапуск.
 
-## Развёртывание 24/7
+## Продакшен: VPS (Debian 13, netcup)
 
-См. `bot/README.md` (systemd-юнит для VPS). Mini App ставится рядом: `node server.js`,
-перед ним — любой reverse-proxy с HTTPS (обязателен для Telegram Mini App).
+Актуальный прод: VPS `v2202612485935583149.megasrv.de` (188.68.38.50), каталог `/opt/expathub`.
 
-## Кастомный домен (Cloudflare Worker-прокси)
+- `expathub-bot.service` — бот (`/opt/expathub/bot`, `node bot.js`), `Restart=always`;
+- `expathub-server.service` — Mini App API (`node server.js`, порт 3000);
+- nginx: `/etc/nginx/sites-available/expathub` → proxy 127.0.0.1:3000, сертификат Let's Encrypt (certbot, автопродление);
+- DNS: `expathub.app` и `www` → proxied через Cloudflare, SSL/TLS режим **strict**;
+- бэкапы: `/usr/local/bin/expathub-backup.sh` — ежедневно в 04:00 UTC (systemd timer `expathub-backup.timer`),
+  `bot/data` + `orders.json` в `/opt/backups`, хранение 14 дней.
+
+Проверка/логи: `systemctl status expathub-bot`, `journalctl -u expathub-bot -f`.
+Обновление кода: залить новые файлы в `/opt/expathub`, затем `systemctl restart expathub-bot expathub-server`.
+
+Историческая схема (ZCode + Worker-прокси) — ниже; Worker-маршруты отключены, DNS больше не смотрит на ZCode.
+
+## Кастомный домен (Cloudflare Worker-прокси, архив)
 
 Продакшен: **https://expathub.app** (и www) → Cloudflare Worker `expathub-proxy`
 → origin `https://expathub-swpu.zai-ai.site` (ZCode Sites).
@@ -70,5 +81,14 @@ curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/workers/s
 
 Бот читает адрес Mini App из `bot/.env` (`MINIAPP_URL=https://expathub.app`) —
 кнопка «Открыть приложение» и кнопка меню берут его при старте.
-В репозитории есть и альтернатива — полная Workers-версия на KV
-(`worker/index.js`, `wrangler.jsonc`), можно переехать на неё позже без ZCode.
+
+## Учёт оплат (команды админа)
+
+- `/paid ID сумма [stars|usdt|cash|card]` — отметить оплату заявки (суммы в USD);
+  `/paid` без аргументов покажет последние неоплаченные. Видит и заявки бота, и заявки из Mini App;
+- `/money [ГГГГ-ММ]` — сводка за месяц: суммы по методам, неоплаченные, комиссии партнёров к выплате;
+- у партнёра есть ставка комиссии (по умолчанию 10%): `/partner_rate КОД 15`;
+- `/partners` показывает по каждому партнёру: оплачено заявок, ставку и накопленную комиссию.
+
+Заявкам через бота партнёр проставляется автоматически (deep-link `ref_КОД`);
+заявки из Mini App атрибуции пока не имеют — помечать вручную при подтверждении заказа.

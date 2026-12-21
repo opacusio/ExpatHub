@@ -413,10 +413,13 @@ async function handleCommand(m, text) {
       session.delete(chatId);
       return send(chatId, 'Ок, отменил. /start — меню.');
     case '/orders': return adminOrders(m);
+    case '/paid': return adminPaid(m, text);
+    case '/money': return adminMoney(m, text);
     case '/reminders': return adminReminders(m);
     case '/users': return adminUsers(m);
     case '/partners': return adminPartners(m);
     case '/partner_add': return adminPartnerAdd(m, text);
+    case '/partner_rate': return adminPartnerRate(m, text);
     case '/partner_del': return adminPartnerDel(m, text);
     case '/partner': {
       session.set(chatId, { action: 'partner_request' });
@@ -467,7 +470,9 @@ async function adminPartners(m) {
   }
   const rows = partners.map((p) => {
     const st = partnerStats(p.code);
-    return `🔗 ${p.code} • ${p.name}${p.contact ? ' ' + p.contact : ''}\n    приглашено: ${st.invited} • заявок: ${st.orders}`;
+    const paidList = orders.filter((o) => o.ref === p.code && o.paid);
+    const owed = paidList.reduce((s, o) => s + o.paid.amount * ((p.rate == null ? 10 : p.rate) / 100), 0);
+    return `🔗 ${p.code} • ${p.name}${p.contact ? ' ' + p.contact : ''}\n    приглашено: ${st.invited} • заявок: ${st.orders} • оплачено: ${paidList.length} • ставка: ${p.rate == null ? 10 : p.rate}% • комиссия: ${moneyStr(owed)}`;
   });
   return send(m.chat.id,
     '🤝 Партнёры:\n\n' + rows.join('\n') +
@@ -505,6 +510,96 @@ async function adminPartnerDel(m, text) {
   const p = partners.splice(i, 1)[0];
   savePartners();
   return send(m.chat.id, `🗑 Партнёр «${p.name}» (${p.code}) отключён — новые переходы по его ссылке больше не учитываются.`);
+}
+
+// ---------- оплаты: админ ----------
+const PAY_METHODS = { stars: 'Telegram Stars', usdt: 'USDT (крипто)', cash: 'Наличные', card: 'Перевод/карта' };
+const APP_ORDERS_FILE = path.join(__dirname, '..', 'orders.json'); // заявки из Mini App (пишет server.js)
+const moneyStr = (v) => '$' + (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, '');
+function parseMoney(s) {
+  const v = parseFloat(String(s || '').replace('$', '').replace(',', '.'));
+  return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
+}
+function normMethod(s) {
+  s = String(s || '').toLowerCase();
+  if (!s) return 'card';
+  if (/^(stars|звёзд|звезд|star)/.test(s)) return 'stars';
+  if (/^(usdt|crypto|крипт|trc)/.test(s)) return 'usdt';
+  if (/^(cash|нал)/.test(s)) return 'cash';
+  if (/^(card|карт|перевод|bank|банк)/.test(s)) return 'card';
+  return PAY_METHODS[s] ? s : null;
+}
+function readAppOrders() {
+  try { const l = JSON.parse(fs.readFileSync(APP_ORDERS_FILE, 'utf8')); return Array.isArray(l) ? l : []; }
+  catch { return []; }
+}
+function allOrders() { return orders.concat(readAppOrders()); }
+function findOrder(qRaw) {
+  const q = String(qRaw || '').trim().toLowerCase();
+  if (!q) return null;
+  const b = orders.find((o) => String(o.id).toLowerCase() === q);
+  if (b) return { o: b, save: () => writeJson('orders.json', orders) };
+  const app = readAppOrders();
+  const a = app.find((o) => String(o.id) === q || String(o.id).toLowerCase() === q);
+  if (a) return { o: a, save: () => { const l = readAppOrders(); const i = l.findIndex((x) => String(x.id) === String(a.id)); if (i >= 0) l[i] = a; fs.writeFileSync(APP_ORDERS_FILE, JSON.stringify(l, null, 2)); } };
+  return null;
+}
+async function adminPaid(m, text) {
+  if (!isAdmin(m)) return;
+  const parts = text.split(/\s+/).slice(1).filter(Boolean);
+  if (!parts.length) {
+    const unpaid = allOrders().filter((o) => !o.paid).slice(-10).reverse();
+    if (!unpaid.length) return send(m.chat.id, 'Неоплаченных заявок нет.\n\nФормат: /paid ID сумма [stars|usdt|cash|card]');
+    return send(m.chat.id, '💸 Неоплаченные (последние 10):\n\n' + unpaid.map((o) => `${o.id} • ${o.service} • ${String(o.createdAt).slice(0, 10)}`).join('\n') + '\n\nОтметить оплату: /paid ID 25 usdt');
+  }
+  const found = findOrder(parts[0]);
+  if (!found) return send(m.chat.id, 'Заявка не найдена. /paid — список неоплаченных.');
+  const amount = parseMoney(parts[1]);
+  if (amount === null) return send(m.chat.id, 'Сумма не распознана. Пример: /paid EXH-ABC123 25 usdt (сумма в USD).');
+  const method = normMethod(parts[2]);
+  if (parts[2] && !method) return send(m.chat.id, 'Метод: stars, usdt, cash, card.');
+  const o = found.o;
+  o.paid = { amount, method: method || 'card', paidAt: vnNowString() };
+  found.save();
+  log(`order ${o.id} paid ${amount} ${o.paid.method}`);
+  let extra = '';
+  const p = o.ref ? partners.find((x) => x.code === o.ref) : null;
+  if (p) extra = `\n🔗 Партнёр ${p.name} (${p.code}): комиссия к выплате ${moneyStr(amount * ((p.rate == null ? 10 : p.rate) / 100))} (ставка ${p.rate == null ? 10 : p.rate}%)`;
+  return send(m.chat.id, `✅ ${o.id} — ${o.service}: получено ${moneyStr(amount)} (${PAY_METHODS[o.paid.method]})${extra}\n\nСводка: /money`);
+}
+async function adminMoney(m, text) {
+  if (!isAdmin(m)) return;
+  const arg = (text.split(/\s+/)[1] || '').trim();
+  const ym = /^\d{4}-\d{2}$/.test(arg) ? arg : vnNowString().slice(0, 7);
+  const paid = allOrders().filter((o) => o.paid && String(o.paid.paidAt || '').slice(0, 7) === ym);
+  const byMethod = {};
+  for (const o of paid) byMethod[o.paid.method] = (byMethod[o.paid.method] || 0) + o.paid.amount;
+  const total = paid.reduce((s, o) => s + o.paid.amount, 0);
+  const unpaidN = allOrders().filter((o) => !o.paid).length;
+  let out = `💰 Оплаты за ${ym}\n\nПолучено: ${moneyStr(total)} (${paid.length} заявок)\n`;
+  const bm = Object.entries(byMethod);
+  if (bm.length) out += bm.map(([k, v]) => `   ${PAY_METHODS[k] || k}: ${moneyStr(v)}`).join('\n') + '\n';
+  out += `\nНе оплачено (всего, все месяцы): ${unpaidN}`;
+  const perPartner = {};
+  for (const o of paid) {
+    if (!o.ref) continue;
+    const p = partners.find((x) => x.code === o.ref);
+    perPartner[o.ref] = (perPartner[o.ref] || 0) + o.paid.amount * ((p && p.rate != null ? p.rate : 10) / 100);
+  }
+  const pk = Object.entries(perPartner);
+  if (pk.length) out += '\n\nПартнёрам к выплате за ' + ym + ':\n' + pk.map(([c, v]) => `   ${partnerName(c)} (${c}): ${moneyStr(v)}`).join('\n');
+  return send(m.chat.id, out);
+}
+async function adminPartnerRate(m, text) {
+  if (!isAdmin(m)) return;
+  const [codeRaw, rateRaw] = text.split(/\s+/).slice(1);
+  const p = partners.find((x) => x.code === String(codeRaw || '').toUpperCase());
+  if (!p) return send(m.chat.id, 'Формат: /partner_rate КОД 15 — задать процент комиссии партнёру.');
+  const r = parseFloat(String(rateRaw || '').replace('%', '').replace(',', '.'));
+  if (!isFinite(r) || r < 0 || r > 90) return send(m.chat.id, 'Ставка: число 0–90 (%).');
+  p.rate = r;
+  savePartners();
+  return send(m.chat.id, `✅ Ставка для ${p.name} (${p.code}): ${r}%`);
 }
 
 // ---------- колбэки ----------
