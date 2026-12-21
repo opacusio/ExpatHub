@@ -10,15 +10,15 @@
     --line2: rgba(255,255,255,.14); --text: #F2F4F7; --muted: #9BA1AB; --faint: #6A707A;
     --blue: #3390EC; --blueSoft: rgba(51,144,236,.18); --good: #34C759; --goodSoft: rgba(52,199,89,.16);
     --warn: #FFB454; --warnSoft: rgba(255,180,84,.16); --bad: #FF6B6B; --badSoft: rgba(255,107,107,.16);
-    --radius: 16px; color-scheme: dark;
+    --violetSoft: rgba(167,139,250,.18); --radius: 16px; color-scheme: dark;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html { background: #000; }
   body { background: var(--bg); color: var(--text);
     font-family: -apple-system, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
     max-width: 430px; margin: 0 auto; min-height: 100vh; padding-bottom: 30px; }
-  button, input, textarea { font-family: inherit; }
-  .topbar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: 44px 1fr 44px;
+  button, input, textarea, select { font-family: inherit; }
+  .topbar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: 44px 1fr 52px;
     align-items: center; height: 54px; padding: 0 10px; background: rgba(0,0,0,.88); backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--line); }
   .tb-logo { width: 30px; height: 30px; border-radius: 9px; background: var(--blue); color: #fff;
@@ -26,6 +26,9 @@
   .tb-title { text-align: center; line-height: 1.15; }
   .tb-title b { font-size: 15px; font-weight: 700; }
   .tb-title small { display: block; font-size: 10.5px; color: var(--faint); font-weight: 600; }
+  select.tb-lang { width: 52px; height: 30px; border-radius: 9px; background: var(--card); color: var(--muted);
+    font-size: 11px; font-weight: 700; border: 1px solid var(--line2); padding: 0 2px;
+    -webkit-appearance: none; appearance: none; text-align: center; }
   .sec { margin: 20px 20px 10px; font-size: 11px; font-weight: 800; letter-spacing: .14em; color: var(--faint); }
   .card { margin: 0 16px 12px; background: #141619; border-radius: var(--radius); padding: 14px; }
   .card b.t { font-size: 15px; }
@@ -37,27 +40,45 @@
   .pill { display: inline-block; margin-top: 8px; padding: 4px 10px; border-radius: 8px;
     background: var(--blueSoft); color: #6CB0FF; font-size: 11.5px; font-weight: 700; }
   .pill.s-in_progress { background: var(--warnSoft); color: var(--warn); }
-  .pill.s-done { background: rgba(255,180,84,.28); color: #FFD9A0; }
+  .pill.s-invoiced { background: var(--violetSoft); color: #B39DFF; }
+  .pill.s-done { background: var(--goodSoft); color: var(--good); }
+  .pill.s-issue { background: var(--badSoft); color: var(--bad); }
   .pill.s-paid { background: var(--goodSoft); color: var(--good); }
   .pill.s-cancelled { background: var(--badSoft); color: var(--bad); }
   .ord { margin: 0 16px 10px; background: #141619; border-radius: 14px; padding: 13px 14px; }
   .ord b { font-size: 14.5px; font-weight: 700; }
   .ord .dt { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .ord .who { font-size: 12px; color: var(--faint); margin-top: 2px; line-height: 1.4; }
+  .ord .who b { color: var(--text); font-size: 12px; }
   .ord .amt { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
   .ord .amt b { color: var(--text); font-size: 12.5px; }
+  .ord .com { font-size: 12px; color: var(--good); margin-top: 4px; }
+  .ord .reason { font-size: 12px; color: var(--bad); background: var(--badSoft); border-radius: 9px; padding: 7px 9px; margin-top: 6px; line-height: 1.45; }
+  .invbox { margin-top: 8px; background: var(--card2); border: 1px solid var(--line2); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+  .invbox b { color: #B39DFF; font-size: 12.5px; }
+  .iform { display: none; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; }
+  .iform.on { display: block; }
+  .irow { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .irow .inp { margin: 0; }
+  .irow .grow { flex: 1; }
+  .ck { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .ck input { width: 17px; height: 17px; accent-color: var(--blue); }
   .inp { display: block; width: calc(100% - 32px); margin: 10px 16px 0;
     background: var(--card); border: 1px solid var(--line2); border-radius: 12px;
     padding: 13px 14px; color: var(--text); font-size: 15px; }
+  .iform .inp { width: 100%; }
   .inp:focus { outline: none; border-color: var(--blue); }
   .inp::placeholder { color: var(--faint); }
   textarea.inp { resize: vertical; }
+  select.inp { -webkit-appearance: none; appearance: none; text-align: center; }
   .btn { display: block; width: calc(100% - 32px); height: 48px; margin: 14px 16px 16px;
     border: none; border-radius: 12px; background: var(--blue); color: #fff;
     font-size: 15px; font-weight: 700; cursor: pointer; }
   .btn:active { opacity: .85; }
   .btn.gray { background: var(--card2); color: var(--text); }
+  .btn.good { background: var(--good); }
   .btn.small { display: inline-block; width: auto; height: auto; margin: 10px 16px 0; padding: 9px 14px; font-size: 13px; border-radius: 10px; }
+  .iform .btn { width: auto; height: auto; padding: 10px 14px; font-size: 13.5px; border-radius: 10px; margin: 10px 0 0; }
   .msg { font-size: 12px; line-height: 1.5; color: var(--faint); padding: 10px 16px 0; }
   .msg.warn { color: var(--warn); }
   .link { margin: 8px 16px 0; font-size: 12.5px; color: #6CB0FF; word-break: break-all; }
@@ -78,43 +99,47 @@
 
 <div class="topbar">
   <div class="tb-logo">E</div>
-  <div class="tb-title"><b>Кабинет партнёра</b><small>ExpatHub · Нячанг</small></div>
-  <div></div>
+  <div class="tb-title"><b id="t-title">Кабинет партнёра</b><small>ExpatHub · Нячанг</small></div>
+  <select class="tb-lang" id="lang-sel" aria-label="Language">
+    <option value="ru">RU</option>
+    <option value="vi">VI</option>
+  </select>
 </div>
 
 <div id="login">
   <div class="logo">🤝</div>
-  <div style="font-size:19px;font-weight:800;margin-top:4px">Вход для партнёров</div>
-  <p style="font-size:13px;color:var(--muted);margin:10px 24px 0;line-height:1.55">
+  <div style="font-size:19px;font-weight:800;margin-top:4px" id="l-title">Вход для партнёров</div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 24px 0;line-height:1.55" id="l-text">
     Введите код партнёра, который выдал вам менеджер ExpatHub.<br>
-    Здесь видны ваши заявки, статусы и учёт комиссии.</p>
+    Здесь видны ваши заявки, статусы, выставление счетов и учёт комиссии.</p>
   <input class="inp" id="code" placeholder="Код (например, A1B2C)" style="text-align:center;text-transform:uppercase">
   <button class="btn" id="go">Войти</button>
   <div class="msg warn" id="login-err"></div>
 </div>
 
 <div id="cabinet" style="display:none">
-  <div class="sec">ПАРТНЁР</div>
+  <div class="sec" id="s-partner">ПАРТНЁР</div>
   <div class="card">
     <b class="t" id="p-name">—</b>
     <div style="font-size:12px;color:var(--muted);margin-top:4px" id="p-meta"></div>
     <div class="link" id="p-link" onclick="copyLink()"></div>
-    <div style="font-size:11px;color:var(--faint);margin-top:4px">ссылка для клиентов — нажмите, чтобы скопировать</div>
+    <div style="font-size:11px;color:var(--faint);margin-top:4px" id="p-link-hint">ссылка для клиентов — нажмите, чтобы скопировать</div>
   </div>
 
-  <div class="sec">КОМИССИЯ (ставка <span id="p-rate">—</span>%)</div>
+  <div class="sec" id="s-commission">КОМИССИЯ (ставка <span id="p-rate">—</span>%)</div>
   <div class="stats">
-    <div class="stat w"><b id="p-accrued">—</b><span>начислено<br>всего</span></div>
-    <div class="stat g"><b id="p-settled">—</b><span>выплачено<br>ExpatHub</span></div>
-    <div class="stat r"><b id="p-owed">—</b><span>к выплате<br>сейчас</span></div>
+    <div class="stat w"><b id="p-accrued">—</b><span id="st-accrued">начислено<br>всего</span></div>
+    <div class="stat g"><b id="p-settled">—</b><span id="st-settled">выплачено<br>ExpatHub</span></div>
+    <div class="stat r"><b id="p-owed">—</b><span id="st-owed">к выплате<br>сейчас</span></div>
   </div>
-  <div class="msg">Клиент оплачивает услугу напрямую вам. Комиссию ExpatHub вы передаёте менеджеру по договорённости — здесь всегда видно остаток.</div>
+  <div class="msg" id="commission-msg">Клиент оплачивает услугу напрямую вам. Комиссию ExpatHub (3–5%) вы передаёте менеджеру по договорённости — здесь всегда видно остаток.</div>
 
-  <div class="sec">РЕКВИЗИТЫ ДЛЯ КЛИЕНТОВ</div>
-  <textarea class="inp" id="p-payment" rows="3" placeholder="Как клиенту вам заплатить: VietQR, банк, наличные в офисе, адрес…"></textarea>
+  <div class="sec" id="s-payment">РЕКВИЗИТЫ ДЛЯ КЛИЕНТОВ</div>
+  <textarea class="inp" id="p-payment" rows="2"></textarea>
+  <textarea class="inp" id="p-qr" rows="2"></textarea>
   <button class="btn gray small" id="p-save">Сохранить реквизиты</button>
 
-  <div class="sec">ЗАЯВКИ ОТ ВАШИХ КЛИЕНТОВ</div>
+  <div class="sec" id="s-orders">ЗАЯВКИ ОТ ВАШИХ КЛИЕНТОВ</div>
   <div id="orders"></div>
   <button class="btn gray" id="p-logout" style="margin-top:20px">Выйти</button>
 </div>
@@ -123,61 +148,228 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let CODE = localStorage.getItem("eh_partner_code") || "";
-const money = (v) => v == null ? "—" : "$" + (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, "");
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const dt = (iso) => String(iso || "").replace("T", " ").slice(5, 16);
 
-function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on");
-  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on"), 2200); }
+/* ---------- RU / VI ---------- */
+const L = {
+  ru: {
+    title: "Кабинет партнёра", login: "Вход для партнёров",
+    loginText: 'Введите код партнёра, который выдал вам менеджер ExpatHub.<br>Здесь видны ваши заявки, статусы, выставление счетов и учёт комиссии.',
+    codePh: "Код (например, A1B2C)", enter: "Войти",
+    sPartner: "ПАРТНЁР", sCommission: "КОМИССИЯ (ставка {r}%)",
+    stAccrued: "начислено<br>всего", stSettled: "выплачено<br>ExpatHub", stOwed: "к выплате<br>сейчас",
+    commissionMsg: "Клиент оплачивает услугу напрямую вам. Комиссию ExpatHub (3–5%) вы передаёте менеджеру по договорённости — здесь всегда видно остаток.",
+    sPayment: "РЕКВИЗИТЫ ДЛЯ КЛИЕНТОВ", payPh: "Как клиенту вам заплатить: VietQR, банк, наличные в офисе, адрес…",
+    qrPh: "Данные для QR: БАНК|СЧЁТ|ИМЯ (например VCB|0123456789|NGUYEN VAN A), ссылка на картинку QR или любой текст",
+    savePay: "Сохранить реквизиты", saved: "Реквизиты сохранены — клиент увидит их в счёте",
+    sOrders: "ЗАЯВКИ ОТ ВАШИХ КЛИЕНТОВ", logout: "Выйти",
+    client: "Клиент:", sumClient: "Сумма клиента:", yourCom: "ваша комиссия ≈",
+    invoice: "Счёт:", makeInvoice: "💰 Выставить счёт", amount: "Сумма",
+    cash: "Наличные", qr: "QR-код", notePh: "Комментарий клиенту: где и когда оплатить наличными…",
+    qrFieldPh: "QR: БАНК|СЧЁТ|ИМЯ, ссылка на картинку или текст (пусто — из реквизитов)",
+    issue: "Выставить счёт", cancelBtn: "Отмена",
+    invoicedOk: "Счёт выставлен — клиент уведомлён в Telegram",
+    emptyT: "Заявок пока нет", emptyP: "Клиенты приходят по вашей ссылке — их заявки появятся здесь, и вы сможете сразу выставить счёт (наличные или QR).",
+    copyHint: "ссылка для клиентов — нажмите, чтобы скопировать", copied: "Ссылка скопирована",
+    st: { new: "новая", invoiced: "счёт выставлен", in_progress: "в работе", done: "выполнена", issue: "не выполнена", paid: "оплачена", cancelled: "отменена" },
+    reason: "Причина клиента:", errCode: "Код не найден.",
+  },
+  vi: {
+    title: "Cổng đối tác", login: "Đăng nhập đối tác",
+    loginText: 'Nhập mã đối tác do quản lý ExpatHub cấp.<br>Ở đây thấy đơn của khách, trạng thái, xuất hóa đơn và hoa hồng.',
+    codePh: "Mã (ví dụ A1B2C)", enter: "Đăng nhập",
+    sPartner: "ĐỐI TÁC", sCommission: "HOA HỒNG (tỷ lệ {r}%)",
+    stAccrued: "đã tích lũy", stSettled: "đã trả<br>ExpatHub", stOwed: "còn phải<br>trả",
+    commissionMsg: "Khách trả tiền dịch vụ trực tiếp cho bạn. Hoa hồng ExpatHub (3–5%) bạn trả cho quản lý theo thỏa thuận — số dư luôn hiện ở đây.",
+    sPayment: "THÔNG TIN THANH TOÁN", payPh: "Khách trả bạn thế nào: VietQR, ngân hàng, tiền mặt, địa chỉ…",
+    qrPh: "Dữ liệu QR: NGÂN HÀNG|SỐ TK|TÊN (VD: VCB|0123456789|NGUYEN VAN A), link ảnh QR hoặc văn bản",
+    savePay: "Lưu thông tin", saved: "Đã lưu — khách sẽ thấy trong hóa đơn",
+    sOrders: "ĐƠN TỪ KHÁCH CỦA BẠN", logout: "Đăng xuất",
+    client: "Khách:", sumClient: "Đơn của khách:", yourCom: "hoa hồng của bạn ≈",
+    invoice: "Hóa đơn:", makeInvoice: "💰 Xuất hóa đơn", amount: "Số tiền",
+    cash: "Tiền mặt", qr: "Mã QR", notePh: "Ghi chú cho khách: trả tiền mặt ở đâu, khi nào…",
+    qrFieldPh: "QR: NGÂN HÀNG|SỐ TK|TÊN, link ảnh hoặc văn bản (để trống — lấy từ thông tin)",
+    issue: "Xuất hóa đơn", cancelBtn: "Hủy",
+    invoicedOk: "Đã xuất hóa đơn — đã thông báo cho khách trên Telegram",
+    emptyT: "Chưa có đơn nào", emptyP: "Khách đến qua link của bạn — đơn sẽ hiện ở đây và bạn có thể xuất hóa đơn ngay (tiền mặt hoặc QR).",
+    copyHint: "link cho khách — bấm để sao chép", copied: "Đã sao chép link",
+    st: { new: "mới", invoiced: "đã xuất hóa đơn", in_progress: "đang xử lý", done: "hoàn thành", issue: "chưa hoàn thành", paid: "đã thanh toán", cancelled: "đã hủy" },
+    reason: "Lý do của khách:", errCode: "Không tìm thấy mã.",
+  }
+};
+let LANG = localStorage.getItem("eh_plang") || "ru";
+const T = () => L[LANG] || L.ru;
+const tr = (k) => T()[k] != null ? T()[k] : L.ru[k];
 
-async function open(code) {
+function applyLang() {
+  const d = T();
+  document.documentElement.lang = LANG;
+  $("lang-sel").value = LANG;
+  $("t-title").textContent = d.title;
+  $("l-title").textContent = d.login;
+  $("l-text").innerHTML = d.loginText;
+  $("code").placeholder = d.codePh;
+  $("go").textContent = d.enter;
+  $("p-link-hint").textContent = d.copyHint;
+  $("p-payment").placeholder = d.payPh;
+  $("p-qr").placeholder = d.qrPh;
+  $("p-save").textContent = d.savePay;
+  $("s-orders").textContent = d.sOrders;
+  $("p-logout").textContent = d.logout;
+  $("st-accrued").innerHTML = d.stAccrued;
+  $("st-settled").innerHTML = d.stSettled;
+  $("st-owed").innerHTML = d.stOwed;
+  if ($("cabinet").style.display !== "none") {
+    $("s-partner").textContent = d.sPartner;
+    $("s-commission").innerHTML = d.sCommission.replace("{r}", $("p-rate").textContent);
+    $("s-payment").textContent = d.sPayment;
+    $("commission-msg").textContent = d.commissionMsg;
+    renderOrders();
+  }
+}
+$("lang-sel").onchange = () => { LANG = $("lang-sel").value; localStorage.setItem("eh_plang", LANG); applyLang(); };
+
+let CODE = localStorage.getItem("eh_partner_code") || "";
+let PARTNER = null;
+let OPEN_FORM = null; // id заявки с открытой формой счёта
+const money = (v) => v == null ? "—" : "$" + (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, "");
+const moneyVnd = (v) => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + " ₫";
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on");
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on"), 2400); }
+const fmtInvoice = (inv) => !inv ? "" : (inv.currency === "vnd" ? moneyVnd(inv.amount) : "$" + inv.amount.toFixed(2).replace(/\.00$/, ""));
+const statusRu = (s) => (L.ru.st[s] || s);
+
+function orderHtml(o) {
+  const d = T();
+  const pill = '<span class="pill s-' + o.status + '">' + (d.st[o.status] || o.status) + '</span>';
+  let html = '<div class="ord" data-oid="' + esc(o.id) + '"><b>' + esc(o.service) + '</b>' +
+    '<div class="dt">' + dt(o.createdAt) + '</div>' +
+    '<div class="who">' + tr("client") + ' <b>' + esc(o.name || "—") + '</b>' + (o.contact ? " · " + esc(o.contact) : "") + '</div>' +
+    (o.comment ? '<div class="who">💬 ' + esc(o.comment) + '</div>' : "");
+  if (o.invoice) {
+    const methods = (o.invoice.methods || []).map((m) => m === "qr" ? tr("qr") : tr("cash")).join(" / ");
+    html += '<div class="invbox"><b>🧾 ' + tr("invoice") + ' ' + fmtInvoice(o.invoice) + '</b> · ' + methods +
+      (o.invoice.note ? '<br>' + esc(o.invoice.note) : "") + '</div>';
+  }
+  if (o.commission) html += '<div class="com">💵 ' + tr("yourCom") + ' ' + money(o.commission) + '</div>';
+  if (o.status === "issue" && o.reason) html += '<div class="reason">❗️ ' + tr("reason") + ' ' + esc(o.reason) + '</div>';
+  if (["new", "in_progress", "invoiced"].includes(o.status)) {
+    html += '<button class="btn small" data-invoice="' + esc(o.id) + '">' + tr("makeInvoice") + '</button>';
+    html += '<div class="iform" data-form="' + esc(o.id) + '">' +
+      '<div class="irow">' +
+        '<input class="inp grow" type="number" min="0" step="0.01" placeholder="' + tr("amount") + '" data-f-amount>' +
+        '<select class="inp" data-f-cur style="width:92px"><option value="usd">$ USD</option><option value="vnd">₫ VND</option></select>' +
+      '</div>' +
+      '<div class="irow">' +
+        '<label class="ck"><input type="checkbox" data-f-cash checked> ' + tr("cash") + '</label>' +
+        '<label class="ck"><input type="checkbox" data-f-qr checked> ' + tr("qr") + '</label>' +
+      '</div>' +
+      '<input class="inp" data-f-note placeholder="' + escAttr(tr("notePh")) + '">' +
+      '<input class="inp" data-f-qrdata placeholder="' + escAttr(tr("qrFieldPh")) + '" value="' + escAttr((PARTNER && (PARTNER.qrData || PARTNER.paymentInfo)) || "") + '">' +
+      '<div class="irow">' +
+        '<button class="btn good" data-send="' + esc(o.id) + '">' + tr("issue") + '</button>' +
+        '<button class="btn gray" data-cancel="1">' + tr("cancelBtn") + '</button>' +
+      '</div></div>';
+  }
+  html += pill + '</div>';
+  return html;
+}
+function escAttr(s) { return String(s || "").replace(/[&"]/g, (c) => ({ "&": "&amp;", '"': "&quot;" }[c])); }
+
+function renderOrders() {
+  if (!window._ORDERS) return;
+  $("orders").innerHTML = window._ORDERS.length
+    ? window._ORDERS.map(orderHtml).join("")
+    : '<div class="empty"><div class="ei">📭</div><b>' + tr("emptyT") + '</b><p>' + tr("emptyP") + '</p></div>';
+  $("orders").querySelectorAll("[data-invoice]").forEach((b) => {
+    b.onclick = () => {
+      const id = b.dataset.invoice;
+      const form = $("orders").querySelector('[data-form="' + id + '"]');
+      if (OPEN_FORM && OPEN_FORM !== id) { const f2 = $("orders").querySelector('[data-form="' + OPEN_FORM + '"]'); if (f2) f2.classList.remove("on"); }
+      OPEN_FORM = id;
+      form.classList.toggle("on");
+    };
+  });
+  $("orders").querySelectorAll("[data-cancel]").forEach((b) => {
+    b.onclick = () => { const f = b.closest(".iform"); f.classList.remove("on"); if (OPEN_FORM) OPEN_FORM = null; };
+  });
+  $("orders").querySelectorAll("[data-send]").forEach((b) => { b.onclick = () => submitInvoice(b.dataset.send, b); });
+}
+
+async function submitInvoice(orderId, btn) {
+  const form = $("orders").querySelector('[data-form="' + orderId + '"]');
+  const amount = form.querySelector("[data-f-amount]").value.trim();
+  const currency = form.querySelector("[data-f-cur]").value;
+  const methods = [];
+  if (form.querySelector("[data-f-cash]").checked) methods.push("cash");
+  if (form.querySelector("[data-f-qr]").checked) methods.push("qr");
+  const note = form.querySelector("[data-f-note]").value.trim();
+  const qrData = form.querySelector("[data-f-qrdata]").value.trim();
+  if (!amount || !parseFloat(amount)) { toast(tr("amount")); return; }
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/partner/invoice", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: CODE, orderId, amount, currency, methods, note, qrData }) });
+    const j = await r.json();
+    if (j.ok) {
+      toast(tr("invoicedOk"));
+      await open(CODE, true);
+    } else toast(j.error || "Error");
+  } catch (e) { toast("Error: " + e.message); }
+  btn.disabled = false;
+}
+
+async function open(code, silent) {
   const r = await fetch("/api/partner/cabinet?code=" + encodeURIComponent(code));
   const j = await r.json();
   if (!j.ok) throw new Error(j.error || "Ошибка");
   CODE = code;
   localStorage.setItem("eh_partner_code", code);
+  PARTNER = j.partner;
+  window._ORDERS = j.orders;
   const p = j.partner;
   $("p-name").textContent = p.name;
-  $("p-meta").textContent = (p.contact ? p.contact + " · " : "") + "код " + p.code;
+  $("p-meta").textContent = (p.contact ? p.contact + " · " : "") + "код " + p.code + " · ставка " + p.rate + "%";
   $("p-link").textContent = p.link;
   $("p-rate").textContent = p.rate;
+  $("s-commission").innerHTML = tr("sCommission").replace("{r}", p.rate);
   $("p-accrued").textContent = money(p.accrued);
   $("p-settled").textContent = money(p.settled);
   $("p-owed").textContent = money(p.owed);
   $("p-payment").value = p.paymentInfo || "";
-  const RU = { new: "новая", in_progress: "в работе", done: "выполнена", paid: "оплачена", cancelled: "отменена" };
-  $("orders").innerHTML = j.orders.length ? j.orders.map((o) =>
-    '<div class="ord"><b>' + esc(o.service) + '</b>' +
-    '<div class="dt">' + dt(o.createdAt) + ' · ' + (RU[o.status] || o.status) + '</div>' +
-    (o.comment ? '<div class="who">💬 ' + esc(o.comment) + '</div>' : "") +
-    (o.amount ? '<div class="amt">Сумма клиента: <b>' + money(o.amount) + '</b> · ваша комиссия ≈ <b>' + money(Math.round(o.amount * p.rate) / 100) + '</b></div>' : "") +
-    '<span class="pill s-' + o.status + '">' + (RU[o.status] || o.status) + '</span></div>'
-  ).join("") : '<div class="empty"><div class="ei">📭</div><b>Заявок пока нет</b>' +
-    '<p>Клиенты приходят по вашей ссылке — их заявки появятся здесь и у менеджера в админ-панели.</p></div>';
+  $("p-qr").value = p.qrData || "";
+  $("commission-msg").textContent = tr("commissionMsg");
+  $("s-partner").textContent = tr("sPartner");
+  $("s-payment").textContent = tr("sPayment");
+  renderOrders();
   $("login").style.display = "none";
   $("cabinet").style.display = "";
   window.scrollTo({ top: 0 });
 }
 function copyLink() {
   const t = $("p-link").textContent;
-  try { navigator.clipboard.writeText(t).then(() => toast("Ссылка скопирована"), () => toast(t)); }
+  try { navigator.clipboard.writeText(t).then(() => toast(tr("copied")), () => toast(t)); }
   catch (e) { toast(t); }
 }
 $("go").onclick = () => {
   const c = $("code").value.trim().toUpperCase();
   if (!c) return;
-  open(c).catch((e) => { $("login-err").textContent = "⚠️ " + e.message; $("code").value = ""; });
+  open(c).catch((e) => { $("login-err").textContent = "⚠️ " + (e.message === "Код не найден." ? tr("errCode") : e.message); $("code").value = ""; });
 };
 $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("go").onclick(); });
 $("p-save").onclick = async () => {
   const r = await fetch("/api/partner/cabinet", { method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: CODE, paymentInfo: $("p-payment").value }) });
+    body: JSON.stringify({ code: CODE, paymentInfo: $("p-payment").value, qrData: $("p-qr").value }) });
   const j = await r.json();
-  toast(j.ok ? "Реквизиты сохранены — клиент увидит их, когда заявка будет выполнена" : (j.error || "Ошибка"));
+  toast(j.ok ? tr("saved") : (j.error || "Ошибка"));
+  if (j.ok && PARTNER) { PARTNER.paymentInfo = $("p-payment").value; PARTNER.qrData = $("p-qr").value; }
 };
 $("p-logout").onclick = () => { localStorage.removeItem("eh_partner_code"); location.reload(); };
+applyLang();
 if (CODE) { open(CODE).catch(() => { localStorage.removeItem("eh_partner_code"); }); }
 </script>
 </body>

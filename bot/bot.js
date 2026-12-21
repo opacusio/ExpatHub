@@ -18,6 +18,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 // ---------- .env ----------
 const ENV_PATH = path.join(__dirname, '.env');
@@ -249,6 +250,59 @@ async function appFetch(pathname, opts = {}) {
   } catch (_) { return null; }
 }
 
+// ---------- единственный экземпляр (heartbeat: песочницы/крон могут стартовать параллельно) ----------
+const HB_PATH = path.join(DATA_DIR, 'bot_instance.json');
+const MY_BOOT = crypto.randomBytes(6).toString('hex');
+function readHb() { try { return JSON.parse(fs.readFileSync(HB_PATH, 'utf8')); } catch (_) { return null; } }
+function hbFresh(hb, ms) { return !!(hb && hb.bootId && (Date.now() - (hb.ts || 0) < ms)); }
+function writeHb() { try { fs.writeFileSync(HB_PATH, JSON.stringify({ bootId: MY_BOOT, ts: Date.now(), at: new Date().toISOString() })); } catch (_) {} }
+function claimSingleInstance() {
+  const hb0 = readHb();
+  if (hbFresh(hb0, 45000) && hb0.bootId !== MY_BOOT) {
+    log('другой живой экземпляр бота (' + hb0.bootId + ') уже работает — выхожу');
+    process.exit(0);
+  }
+  writeHb();
+  // повторная проверка через 5с: при одновременном старте побеждает более новый bootId
+  setTimeout(() => {
+    const hb = readHb();
+    if (hb && hb.bootId !== MY_BOOT && hbFresh(hb, 45000) && (hb.ts || 0) > (hb0 ? hb0.ts || 0 : 0)) {
+      log('конфликт одновременного старта: остаётся более новый экземпляр (' + hb.bootId + ') — выхожу');
+      process.exit(0);
+    }
+  }, 5000);
+}
+
+// ---------- резервное копирование облачного хранилища (orders/partners/clients в облаке временные) ----------
+const CLOUD_STATE_PATH = path.join(DATA_DIR, 'cloud_state.json');
+let restoredOnce = false;
+async function cloudWatchdog() {
+  if (!ADMIN_TOKEN || !APP_BASE) return;
+  const st = await appFetch('/api/admin/state');
+  if (!st || !st.ok) return;
+  const n = (st.orders || []).length + (st.partners || []).length;
+  if (n > 0) {
+    try { fs.writeFileSync(CLOUD_STATE_PATH, JSON.stringify({
+      savedAt: new Date().toISOString(),
+      orders: st.orders || [], partners: st.partners || [], clients: st.clients || {},
+    })); } catch (_) {}
+    return;
+  }
+  // облако пустое (перезапуск инстанса) — восстановить из последней копии
+  let snap = null;
+  try { snap = JSON.parse(fs.readFileSync(CLOUD_STATE_PATH, 'utf8')); } catch (_) { return; }
+  const snapN = ((snap.orders || []).length) + ((snap.partners || []).length);
+  if (snapN > 0 && !restoredOnce) {
+    const r = await appFetch('/api/admin/restore', { method: 'POST', body: {
+      orders: snap.orders || [], partners: snap.partners || [], clients: snap.clients || {} } });
+    if (r && r.ok) {
+      restoredOnce = true;
+      log('cloud restore: orders ' + (snap.orders || []).length + ', partners ' + (snap.partners || []).length);
+      await notifyAdmin('♻️ Хранилище облака оказалось пустым (перезапуск инстанса) — восстановил из резервной копии: заявок ' + (snap.orders || []).length + ', партнёров ' + (snap.partners || []).length + '.');
+    }
+  }
+}
+
 // ---------- виза ----------
 async function setVisa(m, parsed) {
   const chatId = m.chat.id;
@@ -472,7 +526,7 @@ async function handleCommand(m, text) {
 
 // ---------- админ ----------
 function isAdmin(m) { return adminId() !== null && m.chat.id === adminId(); }
-const STATUS_RU = { new: 'новая', in_progress: 'в работе', done: 'выполнена', paid: 'оплачена', cancelled: 'отменена' };
+const STATUS_RU = { new: 'новая', invoiced: 'счёт выставлен', in_progress: 'в работе', done: 'выполнена', issue: 'не выполнена', paid: 'оплачена', cancelled: 'отменена' };
 async function adminPanel(m) {
   if (!isAdmin(m)) return;
   return send(m.chat.id,
@@ -528,12 +582,12 @@ async function adminPartners(m) {
   const rows = list.map((p) => {
     const invited = Object.values(users).filter((u) => u.ref === p.code).length;
     const accrued = ordersList.filter((o) => o.ref === p.code && o.status === 'paid')
-      .reduce((s, o) => s + (o.commission != null ? o.commission : (o.amount || 0) * ((p.rate == null ? 10 : p.rate) / 100)), 0);
+      .reduce((s, o) => s + (o.commission != null ? o.commission : (o.amount || 0) * ((p.rate == null ? 4 : p.rate) / 100)), 0);
     const owed = accrued - (p.settled || 0);
     const n = ordersList.filter((o) => o.ref === p.code).length;
     const paidN = ordersList.filter((o) => o.ref === p.code && o.status === 'paid').length;
     return `🔗 ${p.code} • ${p.name}${p.contact ? ' ' + p.contact : ''}\n` +
-      `    приглашено: ${invited} • заявок: ${n} • оплачено: ${paidN} • ставка: ${p.rate == null ? 10 : p.rate}%\n` +
+      `    приглашено: ${invited} • заявок: ${n} • оплачено: ${paidN} • ставка: ${p.rate == null ? 4 : p.rate}%\n` +
       `    комиссия: начислено ${moneyStr(accrued)} • получено ${moneyStr(p.settled || 0)} • долг ${moneyStr(owed)}`;
   });
   return send(m.chat.id,
@@ -653,7 +707,7 @@ async function adminPaid(m, text) {
   log(`order ${o.id} paid ${amount} ${o.paid.method} (local)`);
   let extra = '';
   const p = o.ref ? partners.find((x) => x.code === o.ref) : null;
-  if (p) extra = `\n🔗 Партнёр ${p.name} (${p.code}): комиссия к выплате ${moneyStr(amount * ((p.rate == null ? 10 : p.rate) / 100))} (ставка ${p.rate == null ? 10 : p.rate}%)`;
+  if (p) extra = `\n🔗 Партнёр ${p.name} (${p.code}): комиссия к выплате ${moneyStr(amount * ((p.rate == null ? 4 : p.rate) / 100))} (ставка ${p.rate == null ? 4 : p.rate}%)`;
   return send(m.chat.id, `✅ ${o.id} — ${o.service}: получено ${moneyStr(amount)} (${PAY_METHODS[o.paid.method]})${extra}\n\nСводка: /money`);
 }
 async function adminMoney(m, text) {
@@ -666,8 +720,8 @@ async function adminMoney(m, text) {
   else { list = allOrders(); partnersList = partners; }
   const paid = list.filter((o) => {
     if (!o.amount) return false;
-    const when = o.paidAt || (o.paid && o.paid.paidAt) || '';
-    return o.status === 'paid' && String(when).slice(0, 7) === ym;
+    const when = o.paidAt || o.doneAt || (o.paid && o.paid.paidAt) || '';
+    return (o.status === 'paid' || o.status === 'done') && String(when).slice(0, 7) === ym;
   });
   const byMethod = {};
   for (const o of paid) { const k = o.method || (o.paid && o.paid.method) || 'cash'; byMethod[k] = (byMethod[k] || 0) + o.amount; }
@@ -681,14 +735,14 @@ async function adminMoney(m, text) {
   for (const o of paid) {
     if (!o.ref) continue;
     const p = partnersList.find((x) => x.code === o.ref);
-    const rate = p ? (p.rate == null ? 10 : p.rate) : 10;
+    const rate = p ? (p.rate == null ? 4 : p.rate) : 4;
     perPartner[o.ref] = (perPartner[o.ref] || 0) + (o.commission != null ? o.commission : o.amount * rate / 100);
   }
   const pk = Object.entries(perPartner);
   if (pk.length) out += '\n\nКомиссия партнёров за ' + ym + ':\n' + pk.map(([c, v]) => `   ${partnerName(c)} (${c}): ${moneyStr(v)}`).join('\n');
   const debts = partnersList.map((p) => {
-    const accrued = list.filter((o) => o.ref === p.code && o.status === 'paid')
-      .reduce((s, o) => s + (o.commission != null ? o.commission : (o.amount || 0) * ((p.rate == null ? 10 : p.rate) / 100)), 0);
+    const accrued = list.filter((o) => o.ref === p.code && (o.status === 'paid' || o.status === 'done'))
+      .reduce((s, o) => s + (o.commission != null ? o.commission : (o.amount || 0) * ((p.rate == null ? 4 : p.rate) / 100)), 0);
     return { name: p.name, code: p.code, owed: accrued - (p.settled || 0) };
   }).filter((x) => Math.abs(x.owed) > 0.004);
   if (debts.length) out += '\n\nДолг партнёров перед ExpatHub:\n' + debts.map((d) => `   ${d.name} (${d.code}): ${moneyStr(d.owed)}`).join('\n');
@@ -796,15 +850,31 @@ async function bootNotice() {
 
 // ---------- polling ----------
 let offset = 0;
+let conflicts = 0;
 async function poll() {
   for (;;) {
     const res = await tg('getUpdates', { offset, timeout: 25, limit: 50 }, 1);
     if (res.ok && Array.isArray(res.result)) {
+      conflicts = 0;
       for (const u of res.result) {
         offset = u.update_id + 1;
         try { await handleUpdate(u); }
         catch (e) { log('handler error:', e.stack || e); }
       }
+    } else if (res && (res.error_code === 409 || String(res.description || '').includes('Conflict'))) {
+      // где-то работает вторая копия бота — не спорим за polling, уходим (keepalive разберётся)
+      conflicts++;
+      log('getUpdates conflict #' + conflicts);
+      if (conflicts >= 4) {
+        const hb = readHb();
+        if (hb && hb.bootId !== MY_BOOT && hbFresh(hb, 45000)) {
+          log('polling держит другой живой экземпляр (' + hb.bootId + ') — выхожу');
+        } else {
+          log('polling конфликтует с внешним экземпляром бота — выхожу');
+        }
+        process.exit(0);
+      }
+      await sleep(2000);
     } else {
       await sleep(3000);
     }
@@ -813,7 +883,8 @@ async function poll() {
 
 // ---------- main ----------
 async function main() {
-  log('boot: starting, node', process.version);
+  claimSingleInstance();
+  log('boot: starting, node', process.version, 'boot', MY_BOOT);
   const me = await tg('getMe');
   if (!me.ok) { log('FATAL: getMe failed — проверьте BOT_TOKEN'); process.exit(1); }
   log('authorized as @' + me.result.username + ' (id ' + me.result.id + ')');
@@ -835,6 +906,11 @@ async function main() {
   checkReminders().catch((e) => log('reminders boot check error:', e.message));
   setInterval(() => checkReminders().catch((e) => log('reminders error:', e.message)), 15 * 60 * 1000);
   bootNotice().catch((e) => log('boot notice error:', e.message));
+  // резервное копирование облачных данных: первая проверка через 20с, далее каждые 20с
+  setTimeout(() => {
+    cloudWatchdog().catch((e) => log('watchdog error:', e.message));
+    setInterval(() => cloudWatchdog().catch((e) => log('watchdog error:', e.message)), 20 * 1000);
+  }, 20 * 1000);
   poll();
 }
 

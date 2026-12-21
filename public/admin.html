@@ -62,9 +62,13 @@
   .pill { display: inline-block; padding: 3px 9px; border-radius: 8px; font-size: 11px; font-weight: 800; }
   .pill.s-new { background: var(--blueSoft); color: #6CB0FF; }
   .pill.s-in_progress { background: var(--warnSoft); color: var(--warn); }
-  .pill.s-done { background: rgba(255,180,84,.28); color: #FFD9A0; }
+  .pill.s-invoiced { background: rgba(167,139,250,.18); color: #B39DFF; }
+  .pill.s-done { background: var(--goodSoft); color: var(--good); }
+  .pill.s-issue { background: var(--badSoft); color: var(--bad); }
   .pill.s-paid { background: var(--goodSoft); color: var(--good); }
   .pill.s-cancelled { background: var(--badSoft); color: var(--bad); }
+  .invline { margin-top: 6px; font-size: 12.5px; color: #B39DFF; background: rgba(167,139,250,.12); border-radius: 8px; padding: 7px 10px; line-height: 1.45; }
+  .reasonline { margin-top: 6px; font-size: 12.5px; color: var(--bad); background: var(--badSoft); border-radius: 8px; padding: 7px 10px; line-height: 1.45; }
   .controls { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; align-items: center; }
   .controls input.amount { width: 110px; }
   .controls select { flex: 1; min-width: 130px; }
@@ -96,7 +100,7 @@
   <h1>Админ-панель <span style="font-size:12px;color:var(--muted);font-weight:600">ExpatHub</span></h1>
   <div class="sub" id="month-label"></div>
   <div class="stats">
-    <div class="stat"><b id="st-paid-n">—</b><span>оплачено заявок за месяц</span></div>
+    <div class="stat"><b id="st-paid-n">—</b><span>выполнено заявок за месяц</span></div>
     <div class="stat"><b id="st-paid-sum">—</b><span>сумма заказов клиентов</span></div>
     <div class="stat acc"><b id="st-accrued">—</b><span>комиссия начислена</span></div>
     <div class="stat got"><b id="st-settled">—</b><span>комиссия получена</span></div>
@@ -113,8 +117,10 @@
       <select class="inp" id="f-status">
         <option value="">Все статусы</option>
         <option value="new">новые</option>
+        <option value="invoiced">счёт выставлен</option>
         <option value="in_progress">в работе</option>
-        <option value="done">выполнены (ждут оплату)</option>
+        <option value="done">выполнены (клиент подтвердил)</option>
+        <option value="issue">не выполнены</option>
         <option value="paid">оплачены</option>
         <option value="cancelled">отменены</option>
       </select>
@@ -158,7 +164,7 @@ async function api(path, opts = {}) {
   return j;
 }
 const money = (v) => v == null ? "—" : "$" + (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, "");
-const RU = { new: "новая", in_progress: "в работе", done: "выполнена", paid: "оплачена", cancelled: "отменена" };
+const RU = { new: "новая", invoiced: "счёт выставлен", in_progress: "в работе", done: "выполнена", issue: "не выполнена", paid: "оплачена", cancelled: "отменена" };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const dt = (iso) => String(iso || "").replace("T", " ").slice(5, 16);
 
@@ -184,12 +190,17 @@ function renderOrders() {
   const list = STATE.orders.filter((o) => !f || o.status === f).slice().reverse();
   $("orders").innerHTML = list.length ? list.map((o) => {
     const p = o.ref ? (STATE.partners.find((x) => x.code === o.ref) || {}) : null;
+    const inv = o.invoice;
+    const methodsStr = inv && inv.methods ? inv.methods.map((m) => m === "qr" ? "QR" : "наличные").join(" + ") : "";
+    const invStr = inv ? (inv.currency === "vnd" ? Math.round(inv.amount).toLocaleString("ru-RU") + " ₫" : "$" + inv.amount) : "";
     return '<div class="card">' +
       '<div class="top"><b>' + esc(o.service) + '</b><span><span class="pill s-' + o.status + '">' + (RU[o.status] || o.status) + '</span> <span class="id">' + esc(o.id) + '</span></span></div>' +
       '<div class="meta">' + dt(o.createdAt) + ' · <b>' + esc(o.name) + '</b>' + (o.contact ? " · " + esc(o.contact) : "") +
         (o.username ? " · @" + esc(o.username) : "") + (p ? '<br>Партнёр: <b>' + esc(p.name) + '</b> (' + esc(p.code) + '), ставка ' + p.rate + '%' : "") +
         (o.comment ? '<br>💬 ' + esc(o.comment) : "") + (o.details && !o.comment ? '<br>💬 ' + esc(o.details).slice(0, 160) : "") +
-        (o.commission ? '<br>Комиссия: <b>' + money(o.commission) + "</b> (" + dt(o.paidAt) + ")" : "") + '</div>' +
+        (inv ? '<div class="invline">🧾 Счёт: <b>' + invStr + '</b> · ' + methodsStr + (inv.note ? ' · ' + esc(inv.note) : "") + ' · выставлен ' + dt(inv.issuedAt) + '</div>' : "") +
+        (o.status === "issue" && o.reason ? '<div class="reasonline">❗️ Причина клиента: ' + esc(o.reason) + '</div>' : "") +
+        (o.commission ? '<br>Комиссия: <b>' + money(o.commission) + "</b> (" + dt(o.paidAt || o.doneAt) + ")" : "") + '</div>' +
       '<div class="controls">' +
         '<input class="inp amount" type="number" step="0.01" min="0" placeholder="Сумма $" id="a-' + esc(o.id) + '" value="' + (o.amount ?? "") + '">' +
         '<select class="inp" id="s-' + esc(o.id) + '">' +
@@ -234,6 +245,7 @@ function renderPartners() {
       '<div class="controls">' +
         '<input class="inp" style="width:90px" type="number" min="0" max="90" placeholder="%" value="' + p.rate + '" id="r-' + esc(p.code) + '">' +
         '<input class="inp" style="flex:1;min-width:180px" placeholder="Реквизиты для клиентов" value="' + esc(p.paymentInfo) + '" id="pay-' + esc(p.code) + '">' +
+        '<input class="inp" style="flex:1;min-width:180px" placeholder="QR-данные (БАНК|СЧЁТ|ИМЯ или ссылка)" value="' + esc(p.qrData || "") + '" id="qr-' + esc(p.code) + '">' +
         '<button class="btn small" onclick="savePartner(\'' + esc(p.code) + '\')">Сохранить</button>' +
         '<button class="btn gray small" onclick="settle(\'' + esc(p.code) + '\')">Комиссия получена</button>' +
         '<button class="btn danger small" onclick="delPartner(\'' + esc(p.code) + '\')">Удалить</button>' +
@@ -244,7 +256,7 @@ function renderPartners() {
 async function savePartner(code) {
   try {
     await api("/api/admin/partners", { method: "PATCH", body: JSON.stringify({
-      code, rate: $("r-" + code).value, paymentInfo: $("pay-" + code).value }) });
+      code, rate: $("r-" + code).value, paymentInfo: $("pay-" + code).value, qrData: $("qr-" + code).value }) });
     toast("Партнёр " + code + " сохранён"); await load();
   } catch (e) { toast(e.message); }
 }
