@@ -145,6 +145,7 @@ function openCheckout(s) {
       '<div style="flex:1;min-width:0"><b>' + esc(s.title) + '</b><small>' + esc(price) + ' · ' + t("co_free") + '</small></div>' +
       '<span class="svc-chev">›</span>' +
     '</div>' +
+    '<div id="exec"></div>' +
     '<div class="sec">' + t("co_data") + '</div>' +
     '<form id="order-form" novalidate>' +
       '<input class="inp" name="name" placeholder="' + escAttr(t("co_name")) + '" autocomplete="name" value="' + escAttr(TG_USER && TG_USER.first_name) + '" required>' +
@@ -161,7 +162,60 @@ function openCheckout(s) {
     '</form>';
   document.getElementById("back-detail").onclick = () => openService(s);
   document.getElementById("order-form").onsubmit = submitOrder;
+  window._chosenPartner = "";
+  renderExec(s);
   document.querySelector(".sheet").scrollTop = 0;
+}
+
+/* ---------- выбор исполнителя: каталог партнёров по услуге ---------- */
+async function renderExec(s) {
+  const box = document.getElementById("exec");
+  if (!box) return;
+  let list = [];
+  try {
+    const r = await fetch("/api/partners/public?service=" + encodeURIComponent(s.id));
+    if (r.ok) list = await r.json();
+  } catch (e) {}
+  if (!box.isConnected) return;
+  if (!Array.isArray(list) || !list.length) { box.innerHTML = ""; window._chosenPartner = ""; return; }
+  // партнёр из ссылки клиента — первым и предвыбранным
+  const myCode = ((START_PARAM || "").match(/ref_([A-Za-z0-9]{3,12})/) || [])[1] || "";
+  const i0 = list.findIndex((x) => String(x.code).toUpperCase() === myCode.toUpperCase());
+  if (i0 > 0) { const mine = list.splice(i0, 1)[0]; list.unshift(mine); }
+  const pre = i0 >= 0 ? list[0].code : "";
+  window._chosenPartner = pre;
+  box.innerHTML =
+    '<div class="sec">' + t("exec_title") + '</div>' +
+    '<div class="pgrid">' +
+      '<div class="pcard' + (pre ? "" : " on") + '" data-p=""><div class="pr"><b>' + t("exec_auto") + '</b></div>' +
+        '<small>' + t("exec_auto_hint") + '</small></div>' +
+      list.map((x) => pcardHTML(x, String(x.code) === String(pre))).join("") +
+    '</div>';
+  box.querySelectorAll(".pcard").forEach((el) => {
+    el.onclick = (ev) => {
+      if (ev.target.closest(".revs-toggle")) { el.classList.toggle("open"); return; }
+      box.querySelectorAll(".pcard").forEach((x) => x.classList.remove("on"));
+      el.classList.add("on");
+      window._chosenPartner = el.dataset.p || "";
+    };
+  });
+}
+function pcardHTML(x, sel) {
+  const cnt = x.reviewsCount || 0;
+  const revs = (x.reviews || []).map((rv) =>
+    '<div class="rev"><b>' + "★".repeat(Math.max(1, Math.min(5, rv.rating || 0))) +
+    '<span class="rev-n">' + esc(rv.name || "—") + '</span></b>' +
+    (rv.text ? '<p>' + esc(rv.text) + '</p>' : "") + '</div>').join("");
+  return '<div class="pcard' + (sel ? " on" : "") + '" data-p="' + escAttr(x.code) + '">' +
+    '<div class="pr"><b>' + esc(x.name) + '</b>' +
+      (x.rating ? '<span class="pstars">★ ' + x.rating + ' (' + cnt + ')</span>'
+                : '<span class="pstars dim">' + t("exec_no_reviews") + '</span>') + '</div>' +
+    (x.priceNote ? '<small class="pprice">' + esc(x.priceNote) + '</small>' : "") +
+    (x.desc ? '<small>' + esc(x.desc) + '</small>' : "") +
+    (x.contact ? '<small class="pct">' + t("exec_contact") + ' ' + esc(x.contact) + '</small>' : "") +
+    (cnt ? '<button type="button" class="revs-toggle">' + t("exec_reviews") + ' (' + cnt + ')</button>' +
+           '<div class="revs">' + (revs || '<small>' + t("exec_no_reviews") + '</small>') + '</div>' : "") +
+  '</div>';
 }
 
 async function submitOrder(e) {
@@ -180,7 +234,8 @@ async function submitOrder(e) {
     date: f.date.value, comment: f.comment.value,
     uid: UID,
     initData: INIT_DATA,
-    startParam: START_PARAM
+    startParam: START_PARAM,
+    partnerCode: window._chosenPartner || ""
   };
   try {
     const r = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
@@ -273,6 +328,8 @@ function orderCard(o) {
   if (o.status === "issue" && o.reason)
     inner += '<div class="reason"><b>' + t("reason_label") + '</b> ' + esc(o.reason) + '</div>';
   if (o.status === "done") inner += '<div class="greenline">' + t("done_ok") + '</div>';
+  if (o.status === "done" && !o.reviewed && o.ref)
+    inner += '<div class="acts"><button class="btn good" data-review="' + escAttr(o.id) + '">⭐ ' + t("rev_btn") + '</button></div>';
   if (o.status === "paid") inner += '<div class="greenline">' + t("paid_ok") + '</div>';
 
   if (o.invoice && ACTIVEForResult.includes(o.status)) {
@@ -297,6 +354,7 @@ async function renderOrders() {
   box.innerHTML = list.slice().reverse().map(orderCard).join("");
   box.querySelectorAll("[data-done]").forEach((b) => { b.onclick = () => confirmDone(b.dataset.done); });
   box.querySelectorAll("[data-issue]").forEach((b) => { b.onclick = () => openIssueForm(b.dataset.issue); });
+  box.querySelectorAll("[data-review]").forEach((b) => { b.onclick = () => openReviewForm(b.dataset.review); });
 }
 
 /* клиент подтверждает: выполнено */
@@ -343,6 +401,54 @@ async function sendResult(orderId, result, reason) {
         '<div class="okwrap"><div class="okbig">✓</div><b>' + (result === "done" ? t("ok_done") : t("ok_issue")) + '</b>' +
         '<button class="btn" id="close-res">' + t("ok_btn") + '</button></div>';
       document.getElementById("close-res").onclick = closeModal;
+      renderOrders();
+      return;
+    }
+    document.getElementById("modal-body").innerHTML =
+      '<div class="okwrap"><div class="okbig err">!</div><b>' + esc(j.error || t("err_t")) + '</b>' +
+      '<button class="btn dark" onclick="closeModal()">' + t("btn_close") + '</button></div>';
+    return;
+  } catch (e) {}
+  document.getElementById("modal-body").innerHTML =
+    '<div class="okwrap"><div class="okbig err">!</div><b>' + t("err_t") + '</b><p>' + t("err_p") + '</p>' +
+    '<button class="btn dark" onclick="closeModal()">' + t("btn_close") + '</button></div>';
+}
+
+/* клиент оставляет отзыв о партнёре (после выполнения) */
+function openReviewForm(orderId) {
+  let stars = 0;
+  document.getElementById("modal-body").innerHTML =
+    '<div class="sec" style="margin-top:12px">' + t("rev_title") + '</div>' +
+    '<div class="starrow" id="starrow">' +
+      [1, 2, 3, 4, 5].map((v) => '<button type="button" class="star" data-v="' + v + '">★</button>').join("") +
+    '</div>' +
+    '<textarea class="inp" id="rev-text" rows="3" placeholder="' + escAttr(t("rev_ph")) + '"></textarea>' +
+    '<button class="btn" id="rev-send" type="button">' + t("rev_send") + '</button>' +
+    '<button class="btn ghost" id="rev-cancel" type="button">' + t("cancel") + '</button>';
+  const paint = () => document.querySelectorAll("#starrow .star").forEach((b) =>
+    b.classList.toggle("on", Number(b.dataset.v) <= stars));
+  document.querySelectorAll("#starrow .star").forEach((b) => { b.onclick = () => { stars = Number(b.dataset.v); paint(); }; });
+  document.getElementById("rev-cancel").onclick = closeModal;
+  document.getElementById("rev-send").onclick = async () => {
+    if (!stars) { document.getElementById("starrow").style.borderColor = "var(--bad)"; return; }
+    await sendReview(orderId, stars, document.getElementById("rev-text").value.trim());
+  };
+  document.getElementById("modal-bg").classList.add("on");
+  document.querySelector(".sheet").scrollTop = 0;
+}
+
+async function sendReview(orderId, rating, text) {
+  const btn = document.getElementById("rev-send");
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId, rating, text, initData: INIT_DATA, uid: UID }) });
+    const j = await r.json();
+    if (j.ok) {
+      document.getElementById("modal-body").innerHTML =
+        '<div class="okwrap"><div class="okbig">✓</div><b>' + t("rev_ok") + '</b>' +
+        '<button class="btn" id="close-rev">' + t("ok_btn") + '</button></div>';
+      document.getElementById("close-rev").onclick = closeModal;
       renderOrders();
       return;
     }

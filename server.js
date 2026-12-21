@@ -189,10 +189,32 @@ function partnerTotals(p, orders) {
     ordersCount: orders.filter((o) => o.ref === p.code).length,
   };
 }
+const SERVICE_KEYS = ["visa", "visarun", "translate", "lawyer", "tours", "exchange", "housing", "help"];
+function parseServiceList(v) {
+  if (!Array.isArray(v)) return null;
+  return SERVICE_KEYS.filter((k) => v.includes(k)); // пусто = все услуги (совместимость)
+}
+function partnerRating(p) {
+  const rs = (p.reviews || []).filter((r) => r && r.rating >= 1 && r.rating <= 5);
+  if (!rs.length) return { rating: null, reviewsCount: 0 };
+  return { rating: Math.round(rs.reduce((s, r) => s + r.rating, 0) / rs.length * 10) / 10, reviewsCount: rs.length };
+}
 function partnerView(p, orders) {
+  const r = partnerRating(p);
   return { code: p.code, name: p.name, contact: p.contact || "", rate: partnerRate(p),
     paymentInfo: p.paymentInfo || "", qrData: p.qrData || "", createdAt: p.createdAt || "",
+    desc: p.desc || "", priceNote: p.priceNote || "", services: p.services || [],
+    rating: r.rating, reviewsCount: r.reviewsCount, reviews: (p.reviews || []).slice(-10).reverse(),
     ...partnerTotals(p, orders) };
+}
+// публичная карточка партнёра (каталог для выбора исполнителя) — без реквизитов и внутренней кухни
+function partnerPublicView(p) {
+  const r = partnerRating(p);
+  return { code: p.code, name: p.name, contact: p.contact || "",
+    desc: p.desc || "", priceNote: p.priceNote || "", services: p.services || [],
+    rating: r.rating, reviewsCount: r.reviewsCount,
+    reviews: (p.reviews || []).slice(-3).reverse().map((rv) =>
+      ({ name: rv.name || "", rating: rv.rating, text: rv.text || "", at: rv.at || "" })) };
 }
 
 // ---------- клиенты ----------
@@ -229,7 +251,7 @@ function orderView(o, withPayment) {
     id: o.id, source: o.source || "app", service: o.service, serviceKey: o.serviceKey || "",
     status: o.status, name: o.name, contact: o.contact, date: o.date || "",
     comment: o.comment || "", username: o.username || "",
-    ref: o.ref || "", chatId: o.chatId ?? null,
+    ref: o.ref || "", refSource: o.refSource || "", reviewed: !!o.reviewed, chatId: o.chatId ?? null,
     amount: o.amount ?? null, currency: o.currency || "usd",
     invoice: o.invoice || null, result: o.result || "", reason: o.reason || "",
     doneAt: o.doneAt || "", commission: o.commission ?? null,
@@ -237,7 +259,9 @@ function orderView(o, withPayment) {
   };
   if (withPayment && o.ref) {
     const p = partners().find((x) => x.code === o.ref);
-    if (p) base.partner = { name: p.name, paymentInfo: p.paymentInfo || "", qrData: p.qrData || "" };
+    if (p) { const r = partnerRating(p);
+      base.partner = { name: p.name, rating: r.rating, reviewsCount: r.reviewsCount,
+        paymentInfo: p.paymentInfo || "", qrData: p.qrData || "" }; }
   }
   return base;
 }
@@ -252,8 +276,15 @@ async function createOrder(data, meta) {
     if (v) { tgUser = v.user; startRef = normalizeRef(v.startParam); }
   }
   if (!startRef && data.startParam) startRef = normalizeRef(data.startParam); // резерв (Telegram кладёт start_param в initData)
-  const ref = adminOk && data.ref ? normalizeRef(data.ref)
-    : startRef || "";
+  // Исполнитель заявки: явный выбор клиента в форме (partnerCode) > ссылка партнёра (start_param)
+  // > закреплённый ref клиента. Закреплённый ref не перезаписывается.
+  let ref = "", refSource = "auto";
+  if (adminOk && data.ref) { ref = normalizeRef(data.ref); refSource = "admin"; }
+  else {
+    const chosen = normalizeRef(data.partnerCode);
+    if (chosen && partners().some((x) => x.code === chosen)) { ref = chosen; refSource = "chosen"; }
+    else ref = startRef || "";
+  }
   let clientRef = "";
   if (tgUser) clientRef = upsertClient(tgUser, ref).ref;
   const finalRef = ref || clientRef;
@@ -272,6 +303,7 @@ async function createOrder(data, meta) {
     chatId: tgUser ? tgUser.id : (adminOk && data.chatId ? Number(data.chatId) || null : null),
     username: tgUser ? (tgUser.username || "") : clampStr(data.username, 40),
     ref: finalRef || "",
+    refSource,
     status: "new",
     createdAt: vnNow(),
     updatedAt: vnNow(),
@@ -285,7 +317,7 @@ async function createOrder(data, meta) {
       `🆕 Заявка из приложения ${order.id}\n` +
       `От: ${order.name}${order.username ? " @" + order.username : ""}\n` +
       `Услуга: ${order.service}\n` +
-      (p ? `🔗 Партнёр: ${p.name} (${p.code})\n` : "") +
+      (p ? `🔗 Партнёр: ${p.name} (${p.code})${order.refSource === "chosen" ? " — выбран клиентом" : ""}\n` : "") +
       (order.comment ? `Комментарий: ${order.comment}\n` : "") +
       `Связь: ${order.contact}\nВремя: ${order.createdAt.slice(0, 16).replace("T", " ")} (Нячанг)`);
   }
@@ -499,6 +531,10 @@ const server = http.createServer(async (req, res) => {
         rate: body.rate != null && isFinite(Number(body.rate)) ? Math.min(90, Math.max(0, Number(body.rate))) : null,
         paymentInfo: clampStr(body.paymentInfo, 200),
         qrData: clampStr(body.qrData, 300),
+        services: parseServiceList(body.services) || [],
+        desc: clampStr(body.desc, 200),
+        priceNote: clampStr(body.priceNote, 200),
+        reviews: [],
         createdAt: vnNow(),
         settled: 0,
         settledLog: [],
@@ -525,6 +561,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (body.paymentInfo !== undefined) p.paymentInfo = clampStr(body.paymentInfo, 200);
       if (body.qrData !== undefined) p.qrData = clampStr(body.qrData, 300);
+      if (body.services !== undefined) p.services = parseServiceList(body.services) || [];
+      if (body.desc !== undefined) p.desc = clampStr(body.desc, 200);
+      if (body.priceNote !== undefined) p.priceNote = clampStr(body.priceNote, 200);
       savePartners(list);
       return json(res, 200, { ok: true, partner: partnerView(p, orders()) });
     }
@@ -565,6 +604,15 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, orders: ord ? ord.length : null, partners: prs ? prs.length : null, clients: cls ? Object.keys(cls).length : null });
     }
 
+    // ---- публичный каталог партнёров (выбор исполнителя в форме заявки) ----
+    // пустой services у партнёра = оказывает все услуги (совместимость со старыми записями)
+    if (p === "/api/partners/public" && req.method === "GET") {
+      const svc = clampStr(url.searchParams.get("service"), 20);
+      const list = partners()
+        .filter((x) => !svc || !Array.isArray(x.services) || !x.services.length || x.services.includes(svc));
+      return json(res, 200, list.map(partnerPublicView));
+    }
+
     // ---- кабинет партнёра ----
     if (p === "/api/partner/cabinet" && req.method === "GET") {
       const code = normalizeRef(url.searchParams.get("code"));
@@ -593,6 +641,8 @@ const server = http.createServer(async (req, res) => {
       if (body.paymentInfo !== undefined) p.paymentInfo = clampStr(body.paymentInfo, 200);
       if (body.qrData !== undefined) p.qrData = clampStr(body.qrData, 300);
       if (body.contact !== undefined) p.contact = clampStr(body.contact, 60);
+      if (body.desc !== undefined) p.desc = clampStr(body.desc, 200);
+      if (body.priceNote !== undefined) p.priceNote = clampStr(body.priceNote, 200);
       savePartners(list);
       return json(res, 200, { ok: true });
     }
@@ -675,6 +725,8 @@ const server = http.createServer(async (req, res) => {
           "Услуга: " + o.service + " · Клиент: " + o.name + (o.username ? " @" + o.username : "") + "\n" +
           (o.invoice ? "Счёт: " + invoiceAmountStr(o.invoice) + (o.currency === "vnd" ? " (≈ " + moneyStr(o.amount) + ")" : "") + "\n" : (o.amount ? "Сумма: " + moneyStr(o.amount) + "\n" : "Сумма не указана — задайте вручную: /paid " + o.id + " СУММА\n")) +
           (p ? "💵 Комиссия " + p.name + " (" + p.code + "): +" + moneyStr(o.commission) + " (" + partnerRate(p) + "%)" : "Партнёра нет — комиссия 0"));
+        if (o.chatId && partner) await tgSend(o.chatId,
+          "⭐️ Спасибо! Оцените работу «" + partner.name + "»: приложение ExpatHub → Заявки → «Оставить отзыв».");
       } else {
         o.status = "issue";
         o.result = "fail";
@@ -689,6 +741,53 @@ const server = http.createServer(async (req, res) => {
       }
       if (result === "done") { o.updatedAt = vnNow(); saveOrders(list); }
       return json(res, 200, { ok: true, order: orderView(o, true) });
+    }
+
+    // ---- отзыв клиента о партнёре: только по выполненной заявке, один на заявку ----
+    if (p === "/api/reviews" && req.method === "POST") {
+      let body = {};
+      try { body = JSON.parse((await readBody(req)) || "{}"); } catch (_) {}
+      const list = orders();
+      const o = list.find((x) => String(x.id) === String(body.orderId || ""));
+      if (!o) return json(res, 404, { ok: false, error: "Заявка не найдена." });
+      if (!clientOwnsOrder(o, body)) return json(res, 403, { ok: false, error: "Это не ваша заявка." });
+      if (o.status !== "done") return json(res, 400, { ok: false, error: "Отзыв — только по выполненной заявке." });
+      const rating = Math.round(Number(body.rating));
+      if (!(rating >= 1 && rating <= 5)) return json(res, 400, { ok: false, error: "Оценка: 1–5 звёзд." });
+      const plist = partners();
+      const p = plist.find((x) => x.code === normalizeRef(o.ref));
+      if (!p) return json(res, 404, { ok: false, error: "У этой заявки нет партнёра." });
+      p.reviews = p.reviews || [];
+      if (p.reviews.some((r) => String(r.orderId) === String(o.id)))
+        return json(res, 400, { ok: false, error: "Отзыв по этой заявке уже оставлен." });
+      const v = verifyInitData(body.initData);
+      const who = v && v.user && v.user.first_name ? v.user.first_name : (o.name || "");
+      p.reviews.push({ orderId: o.id, tgId: v && v.user ? v.user.id : null,
+        name: clampStr(who, 40), rating, text: clampStr(body.text, 300), at: vnNow() });
+      savePartners(plist);
+      o.reviewed = true; o.updatedAt = vnNow();
+      saveOrders(list);
+      await notifyAdmin("⭐️ Отзыв о партнёре " + p.name + " (" + p.code + "): " + rating + "/5" +
+        " · заявка " + o.id + (String(body.text || "").trim() ? "\n" + clampStr(body.text, 200) : ""));
+      if (o.chatId) await tgSend(o.chatId, "Спасибо! Отзыв опубликован — партнёр его видит.");
+      return json(res, 200, { ok: true, ...partnerRating(p) });
+    }
+
+    // ---- админ: удалить отзыв ----
+    if (p === "/api/admin/reviews/delete" && req.method === "POST") {
+      if (!adminOk(req)) return json(res, 403, { ok: false, error: "forbidden" });
+      let body = {};
+      try { body = JSON.parse((await readBody(req)) || "{}"); } catch (_) {}
+      const plist = partners();
+      const p = plist.find((x) => x.code === String(body.code || "").toUpperCase());
+      if (!p) return json(res, 404, { ok: false, error: "Партнёр не найден." });
+      const before = (p.reviews || []).length;
+      p.reviews = (p.reviews || []).filter((r) => String(r.orderId) !== String(body.orderId || ""));
+      savePartners(plist);
+      const list = orders();
+      const o = list.find((x) => String(x.id) === String(body.orderId || ""));
+      if (o && before !== p.reviews.length) { o.reviewed = false; o.updatedAt = vnNow(); saveOrders(list); }
+      return json(res, 200, { ok: true, removed: before - p.reviews.length, ...partnerRating(p) });
     }
 
     // ---- статика ----

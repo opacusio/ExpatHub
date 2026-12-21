@@ -84,6 +84,13 @@
     border-radius: 12px; padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 50; }
   .toast.on { opacity: 1; }
   .filterbar { display: flex; gap: 8px; margin-bottom: 12px; }
+  .svcck { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted);
+    background: var(--card2); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 9px; cursor: pointer; }
+  .svcck input { accent-color: var(--blue); width: 14px; height: 14px; }
+  .flabel { width: 100%; font-size: 11px; color: var(--faint); font-weight: 800; letter-spacing: .08em; }
+  .revrow { background: var(--card2); border-radius: 10px; padding: 9px 11px; margin-top: 6px; font-size: 12px; line-height: 1.5; }
+  .revrow b { color: #FFC53D; }
+  .revrow .txt { color: var(--text); margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -141,6 +148,10 @@
         <input class="inp" id="p-payment" placeholder="Реквизиты для оплаты клиентом (VietQR, карта, наличные…)" style="flex:1;min-width:220px">
         <button class="btn" id="p-add">Создать</button>
       </div>
+      <div class="controls">
+        <span class="flabel">УСЛУГИ ПАРТНЁРА (пусто = все направления)</span>
+        <div id="p-services" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      </div>
     </div>
     <div id="partners"></div>
   </div>
@@ -165,6 +176,8 @@ async function api(path, opts = {}) {
 }
 const money = (v) => v == null ? "—" : "$" + (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, "");
 const RU = { new: "новая", invoiced: "счёт выставлен", in_progress: "в работе", done: "выполнена", issue: "не выполнена", paid: "оплачена", cancelled: "отменена" };
+const SVC_LIST = [["visa", "визы"], ["visarun", "визаран"], ["translate", "переводы"], ["lawyer", "юрист"], ["tours", "туры"], ["exchange", "обмен"], ["housing", "жильё"], ["help", "помощь"]];
+const SVC_RU = Object.fromEntries(SVC_LIST);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const dt = (iso) => String(iso || "").replace("T", " ").slice(5, 16);
 
@@ -230,10 +243,17 @@ async function delOrder(id) {
 
 function renderPartners() {
   const ps = STATE.partners;
-  $("partners").innerHTML = (ps.length ? ps.map((p) =>
-    '<div class="card partner">' +
+  $("partners").innerHTML = (ps.length ? ps.map((p) => {
+    const svcs = Array.isArray(p.services) && p.services.length ? p.services : SVC_LIST.map((x) => x[0]);
+    const hasSvcs = Array.isArray(p.services) && p.services.length;
+    const revs = (p.reviews || []).map((rv) =>
+      '<div class="revrow"><b>' + "★".repeat(Math.max(1, Math.min(5, rv.rating || 0))) + '</b> <span>' + esc(rv.name || "—") + '</span> <span class="id">' + esc(rv.orderId) + '</span>' +
+      (rv.text ? '<div class="txt">' + esc(rv.text) + '</div>' : "") +
+      '<button class="btn danger small" style="margin-top:6px" onclick="delReview(\'' + esc(p.code) + "','" + esc(rv.orderId) + '\')">Удалить отзыв</button></div>').join("");
+    return '<div class="card partner">' +
       '<div class="top"><b>' + esc(p.name) + '</b><span class="id">' + esc(p.code) + '</span></div>' +
-      '<div class="meta">' + (p.contact ? esc(p.contact) + " · " : "") + "подключён " + dt(p.createdAt) + '</div>' +
+      '<div class="meta">' + (p.contact ? esc(p.contact) + " · " : "") + "подключён " + dt(p.createdAt) +
+        (p.rating ? " · <b style='color:#FFC53D'>★ " + p.rating + "</b> (" + p.reviewsCount + " отзывов)" : " · нет отзывов") + '</div>' +
       '<div class="link" onclick="copy(\'' + esc(p.link || ("https://t.me/Exspathub_bot?start=ref_" + p.code)) + '\')">🔗 https://t.me/Exspathub_bot?start=ref_' + esc(p.code) + '</div>' +
       '<div class="kv">' +
         '<span class="k">заявок: <b>' + p.ordersCount + '</b></span>' +
@@ -241,22 +261,46 @@ function renderPartners() {
         '<span class="k">комиссия начислено: <b>' + money(p.accrued) + '</b></span>' +
         '<span class="k">получено: <b>' + money(p.settled) + '</b></span>' +
         '<span class="k">долг: <b style="color:' + (p.owed > 0 ? "var(--bad)" : "var(--good)") + '">' + money(p.owed) + '</b></span>' +
+        '<span class="k">услуги: <b>' + svcs.map((k) => SVC_RU[k] || k).join(", ") + '</b></span>' +
       '</div>' +
       '<div class="controls">' +
         '<input class="inp" style="width:90px" type="number" min="0" max="90" placeholder="%" value="' + p.rate + '" id="r-' + esc(p.code) + '">' +
         '<input class="inp" style="flex:1;min-width:180px" placeholder="Реквизиты для клиентов" value="' + esc(p.paymentInfo) + '" id="pay-' + esc(p.code) + '">' +
         '<input class="inp" style="flex:1;min-width:180px" placeholder="QR-данные (БАНК|СЧЁТ|ИМЯ или ссылка)" value="' + esc(p.qrData || "") + '" id="qr-' + esc(p.code) + '">' +
+      '</div>' +
+      '<div class="controls">' +
+        '<input class="inp" style="flex:2;min-width:200px" placeholder="Описание для каталога (чем занимаетесь)" value="' + esc(p.desc || "") + '" id="d-' + esc(p.code) + '">' +
+        '<input class="inp" style="flex:1;min-width:180px" placeholder="Ориентир цен" value="' + esc(p.priceNote || "") + '" id="pn-' + esc(p.code) + '">' +
+      '</div>' +
+      '<div class="controls" id="svcs-' + esc(p.code) + '">' +
+        '<span class="flabel">УСЛУГИ (пусто = все)</span>' +
+        SVC_LIST.map(([k, l]) => '<label class="svcck"><input type="checkbox" value="' + k + '"' + (hasSvcs && svcs.includes(k) ? " checked" : "") + "> " + l + "</label>").join("") +
+      '</div>' +
+      '<div class="controls">' +
         '<button class="btn small" onclick="savePartner(\'' + esc(p.code) + '\')">Сохранить</button>' +
         '<button class="btn gray small" onclick="settle(\'' + esc(p.code) + '\')">Комиссия получена</button>' +
+        (p.reviewsCount ? '<button class="btn gray small" onclick="toggleRevs(this)">Отзывы (' + p.reviewsCount + ')</button>' : "") +
         '<button class="btn danger small" onclick="delPartner(\'' + esc(p.code) + '\')">Удалить</button>' +
-      '</div></div>'
-  ).join("") : '<div class="empty">Партнёров нет. Добавьте первого — клиент пришлётся по ссылке с кодом.</div>');
+      '</div>' +
+      (p.reviewsCount ? '<div class="revlist" style="display:none">' + revs + '</div>' : "") +
+      '</div>';
+  }).join("") : '<div class="empty">Партнёров нет. Добавьте первого — клиент пришлётся по ссылке с кодом.</div>');
 }
-
+function toggleRevs(btn) {
+  const list = btn.parentElement.nextElementSibling;
+  if (list && list.classList.contains("revlist")) list.style.display = list.style.display === "none" ? "" : "none";
+}
+async function delReview(code, orderId) {
+  if (!confirm("Удалить отзыв по заявке " + orderId + "?")) return;
+  try { await api("/api/admin/reviews/delete", { method: "POST", body: JSON.stringify({ code, orderId }) }); toast("Отзыв удалён"); await load(); }
+  catch (e) { toast(e.message); }
+}
 async function savePartner(code) {
   try {
     await api("/api/admin/partners", { method: "PATCH", body: JSON.stringify({
-      code, rate: $("r-" + code).value, paymentInfo: $("pay-" + code).value, qrData: $("qr-" + code).value }) });
+      code, rate: $("r-" + code).value, paymentInfo: $("pay-" + code).value, qrData: $("qr-" + code).value,
+      services: [...$("svcs-" + code).querySelectorAll("input:checked")].map((x) => x.value),
+      desc: $("d-" + code).value, priceNote: $("pn-" + code).value }) });
     toast("Партнёр " + code + " сохранён"); await load();
   } catch (e) { toast(e.message); }
 }
@@ -276,8 +320,9 @@ async function addPartner() {
   const name = $("p-name").value.trim();
   if (!name) { $("p-name").focus(); return; }
   try {
+    const services = [...$("p-services").querySelectorAll("input:checked")].map((x) => x.value);
     const j = await api("/api/admin/partners", { method: "POST", body: JSON.stringify({
-      name, contact: $("p-contact").value.trim(), rate: $("p-rate").value.trim(), paymentInfo: $("p-payment").value.trim() }) });
+      name, contact: $("p-contact").value.trim(), rate: $("p-rate").value.trim(), paymentInfo: $("p-payment").value.trim(), services }) });
     $("p-name").value = $("p-contact").value = $("p-rate").value = $("p-payment").value = "";
     copy(j.link); toast("Партнёр создан, код " + j.partner.code + " — ссылка скопирована");
     await load();
@@ -295,6 +340,7 @@ $("tab-partners").onclick = () => { $("tab-partners").classList.add("on"); $("ta
 $("refresh").onclick = () => load().catch((e) => toast(e.message));
 $("f-status").onchange = renderOrders;
 $("p-add").onclick = addPartner;
+$("p-services").innerHTML = SVC_LIST.map(([k, l]) => '<label class="svcck"><input type="checkbox" value="' + k + '"> ' + l + '</label>').join("");
 
 async function tryLogin(token) {
   TOKEN = token;

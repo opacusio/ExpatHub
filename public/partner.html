@@ -90,6 +90,9 @@
     background: var(--card2); border: 1px solid var(--line2); color: var(--text);
     border-radius: 12px; padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 50; }
   .toast.on { opacity: 1; }
+  .revcard { margin: 0 16px 8px; background: #141619; border-radius: 12px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; }
+  .revcard > div { color: var(--text); margin-top: 3px; }
+  .svcline { margin: 8px 16px 0; font-size: 12px; color: #6CB0FF; font-weight: 600; }
   #login { text-align: center; padding-top: 40px; }
   #login .logo { width: 64px; height: 64px; border-radius: 19px; margin: 0 auto 12px; background: var(--blue);
     box-shadow: 0 10px 30px rgba(51,144,236,.45); display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 800; color: #fff; }
@@ -139,6 +142,16 @@
   <textarea class="inp" id="p-qr" rows="2"></textarea>
   <button class="btn gray small" id="p-save">Сохранить реквизиты</button>
 
+  <div class="sec" id="s-profile">ПРОФИЛЬ ДЛЯ КЛИЕНТОВ</div>
+  <div class="msg" id="profile-msg">Клиенты видят это при выборе исполнителя. Услуги задаёт менеджер.</div>
+  <textarea class="inp" id="p-desc" rows="2"></textarea>
+  <textarea class="inp" id="p-price" rows="2"></textarea>
+  <button class="btn gray small" id="p-save2">Сохранить профиль</button>
+  <div class="svcline" id="p-svcs"></div>
+
+  <div class="sec" id="s-reviews">ОТЗЫВЫ КЛИЕНТОВ</div>
+  <div id="revs"></div>
+
   <div class="sec" id="s-orders">ЗАЯВКИ ОТ ВАШИХ КЛИЕНТОВ</div>
   <div id="orders"></div>
   <button class="btn gray" id="p-logout" style="margin-top:20px">Выйти</button>
@@ -163,6 +176,12 @@ const L = {
     sPayment: "РЕКВИЗИТЫ ДЛЯ КЛИЕНТОВ", payPh: "Как клиенту вам заплатить: VietQR, банк, наличные в офисе, адрес…",
     qrPh: "Данные для QR: БАНК|СЧЁТ|ИМЯ (например VCB|0123456789|NGUYEN VAN A), ссылка на картинку QR или любой текст",
     savePay: "Сохранить реквизиты", saved: "Реквизиты сохранены — клиент увидит их в счёте",
+    sProfile: "ПРОФИЛЬ ДЛЯ КЛИЕНТОВ", profileMsg: "Клиенты видят это при выборе исполнителя в приложении. Услуги задаёт менеджер.",
+    descPh: "Описание: чем занимаетесь, чем отличаетесь…", pricePh: "Ориентир цен: например «экскурсии от $30, трансфер $25…»",
+    saveProfile: "Сохранить профиль", saved2: "Профиль сохранён — клиенты увидят его в каталоге",
+    sReviews: "ОТЗЫВЫ КЛИЕНТОВ", noRevs: "Отзывов пока нет — они появятся после первых выполненных заявок.",
+    svcsLabel: "Услуги:", svcsAll: "Услуги: все направления",
+    svcNames: { visa: "визы", visarun: "визаран", translate: "переводы", lawyer: "юрист", tours: "туры", exchange: "обмен валют", housing: "жильё", help: "помощь 24/7" },
     sOrders: "ЗАЯВКИ ОТ ВАШИХ КЛИЕНТОВ", logout: "Выйти",
     client: "Клиент:", sumClient: "Сумма клиента:", yourCom: "ваша комиссия ≈",
     invoice: "Счёт:", makeInvoice: "💰 Выставить счёт", amount: "Сумма",
@@ -185,6 +204,12 @@ const L = {
     sPayment: "THÔNG TIN THANH TOÁN", payPh: "Khách trả bạn thế nào: VietQR, ngân hàng, tiền mặt, địa chỉ…",
     qrPh: "Dữ liệu QR: NGÂN HÀNG|SỐ TK|TÊN (VD: VCB|0123456789|NGUYEN VAN A), link ảnh QR hoặc văn bản",
     savePay: "Lưu thông tin", saved: "Đã lưu — khách sẽ thấy trong hóa đơn",
+    sProfile: "HỒ SƠ CHO KHÁCH", profileMsg: "Khách thấy thông tin này khi chọn người thực hiện trong ứng dụng. Danh mục dịch vụ do quản lý thiết lập.",
+    descPh: "Mô tả: bạn làm gì, điểm khác biệt…", pricePh: "Mức giá tham khảo: ví dụ «tour từ $30, đưa đón $25…»",
+    saveProfile: "Lưu hồ sơ", saved2: "Đã lưu — khách sẽ thấy trong danh mục",
+    sReviews: "ĐÁNH GIÁ CỦA KHÁCH", noRevs: "Chưa có đánh giá — sẽ xuất hiện sau những đơn đầu tiên.",
+    svcsLabel: "Dịch vụ:", svcsAll: "Dịch vụ: tất cả",
+    svcNames: { visa: "thị thực", visarun: "visa run", translate: "dịch tài liệu", lawyer: "luật sư", tours: "tour", exchange: "đổi tiền", housing: "nhà ở", help: "hỗ trợ 24/7" },
     sOrders: "ĐƠN TỪ KHÁCH CỦA BẠN", logout: "Đăng xuất",
     client: "Khách:", sumClient: "Đơn của khách:", yourCom: "hoa hồng của bạn ≈",
     invoice: "Hóa đơn:", makeInvoice: "💰 Xuất hóa đơn", amount: "Số tiền",
@@ -215,6 +240,11 @@ function applyLang() {
   $("p-payment").placeholder = d.payPh;
   $("p-qr").placeholder = d.qrPh;
   $("p-save").textContent = d.savePay;
+  $("p-desc").placeholder = d.descPh;
+  $("p-price").placeholder = d.pricePh;
+  $("p-save2").textContent = d.saveProfile;
+  $("s-profile").textContent = d.sProfile;
+  $("s-reviews").textContent = d.sReviews;
   $("s-orders").textContent = d.sOrders;
   $("p-logout").textContent = d.logout;
   $("st-accrued").innerHTML = d.stAccrued;
@@ -225,6 +255,8 @@ function applyLang() {
     $("s-commission").innerHTML = d.sCommission.replace("{r}", $("p-rate").textContent);
     $("s-payment").textContent = d.sPayment;
     $("commission-msg").textContent = d.commissionMsg;
+    $("profile-msg").textContent = d.profileMsg;
+    renderProfile();
     renderOrders();
   }
 }
@@ -341,6 +373,9 @@ async function open(code, silent) {
   $("p-owed").textContent = money(p.owed);
   $("p-payment").value = p.paymentInfo || "";
   $("p-qr").value = p.qrData || "";
+  $("p-desc").value = p.desc || "";
+  $("p-price").value = p.priceNote || "";
+  renderProfile();
   $("commission-msg").textContent = tr("commissionMsg");
   $("s-partner").textContent = tr("sPartner");
   $("s-payment").textContent = tr("sPayment");
@@ -369,6 +404,31 @@ $("p-save").onclick = async () => {
   if (j.ok && PARTNER) { PARTNER.paymentInfo = $("p-payment").value; PARTNER.qrData = $("p-qr").value; }
 };
 $("p-logout").onclick = () => { localStorage.removeItem("eh_partner_code"); location.reload(); };
+
+function renderProfile() {
+  if (!PARTNER) return;
+  const d = T();
+  const sv = PARTNER.services || [];
+  $("p-svcs").textContent = sv.length
+    ? d.svcsLabel + " " + sv.map((k) => (d.svcNames || L.ru.svcNames)[k] || k).join(", ")
+    : d.svcsAll;
+  const rc = PARTNER.reviewsCount || 0;
+  $("revs").innerHTML = rc
+    ? '<div class="revcard"><b>' + (PARTNER.rating ? "★ " + PARTNER.rating : "") + " · " + rc + "</b></div>" +
+      (PARTNER.reviews || []).map((rv) =>
+        '<div class="revcard"><b style="color:#FFC53D">' + "★".repeat(Math.max(1, Math.min(5, rv.rating || 0))) + '</b> <span style="color:var(--muted)">' + esc(rv.name || "—") + '</span>' +
+        (rv.text ? "<div>" + esc(rv.text) + "</div>" : "") + "</div>").join("")
+    : '<div class="msg">' + d.noRevs + "</div>";
+}
+
+$("p-save2").onclick = async () => {
+  const r = await fetch("/api/partner/cabinet", { method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: CODE, desc: $("p-desc").value, priceNote: $("p-price").value }) });
+  const j = await r.json();
+  toast(j.ok ? tr("saved2") : (j.error || "Ошибка"));
+  if (j.ok && PARTNER) { PARTNER.desc = $("p-desc").value; PARTNER.priceNote = $("p-price").value; }
+};
 applyLang();
 if (CODE) { open(CODE).catch(() => { localStorage.removeItem("eh_partner_code"); }); }
 </script>
