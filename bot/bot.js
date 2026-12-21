@@ -263,6 +263,14 @@ function claimSingleInstance() {
     process.exit(0);
   }
   writeHb();
+  // живые heartbeat + лидер-запись: обновляются каждые 10с, протухают если процесс умер
+  setInterval(() => {
+    writeHb();
+    try {
+      const cur = JSON.parse(fs.readFileSync(LEADER_PATH, 'utf8'));
+      if (cur && cur.bootId === MY_BOOT) fs.writeFileSync(LEADER_PATH, JSON.stringify({ bootId: MY_BOOT, ts: Date.now() }));
+    } catch (_) {}
+  }, 10 * 1000);
   // повторная проверка через 5с: при одновременном старте побеждает более новый bootId
   setTimeout(() => {
     const hb = readHb();
@@ -271,6 +279,22 @@ function claimSingleInstance() {
       process.exit(0);
     }
   }, 5000);
+}
+
+// ---------- выборы лидера polling (атомарный wx-файл: побеждает ровно один) ----------
+const LEADER_PATH = path.join(DATA_DIR, 'bot_leader.json');
+function tryClaimLeader() {
+  let cur = null;
+  try { cur = JSON.parse(fs.readFileSync(LEADER_PATH, 'utf8')); } catch (_) {}
+  if (cur && cur.bootId && cur.bootId !== MY_BOOT && Date.now() - (cur.ts || 0) < 60000) return false; // живой чужой лидер
+  try {
+    if (cur) fs.unlinkSync(LEADER_PATH);
+    fs.writeFileSync(LEADER_PATH, JSON.stringify({ bootId: MY_BOOT, ts: Date.now() }), { flag: 'wx' });
+    return true;
+  } catch (_) {
+    try { cur = JSON.parse(fs.readFileSync(LEADER_PATH, 'utf8')); } catch (_) { return false; }
+    return !!(cur && cur.bootId === MY_BOOT);
+  }
 }
 
 // ---------- резервное копирование облачного хранилища (orders/partners/clients в облаке временные) ----------
@@ -862,19 +886,23 @@ async function poll() {
         catch (e) { log('handler error:', e.stack || e); }
       }
     } else if (res && (res.error_code === 409 || String(res.description || '').includes('Conflict'))) {
-      // где-то работает вторая копия бота — не спорим за polling, уходим (keepalive разберётся)
+      // где-то работает вторая копия бота. Выборы лидера (атомарный файл): ровно один держит polling,
+      // второй уступает и выходит. Если лидер умер (запись протухла >60с) — лидерство перезанимается.
       conflicts++;
       log('getUpdates conflict #' + conflicts);
       if (conflicts >= 4) {
-        const hb = readHb();
-        if (hb && hb.bootId !== MY_BOOT && hbFresh(hb, 45000)) {
-          log('polling держит другой живой экземпляр (' + hb.bootId + ') — выхожу');
+        // выборы лидера: атомарно занимает polling ровно один экземпляр
+        if (tryClaimLeader()) {
+          log('я лидер polling (' + MY_BOOT + ') — жду, пока уйдёт соперник');
+          conflicts = 0;
+          await sleep(3000 + Math.floor(Math.random() * 2000));
         } else {
-          log('polling конфликтует с внешним экземпляром бота — выхожу');
+          log('polling занял лидер ' + (readHb() || {}).bootId + ' — уступаю и выхожу');
+          process.exit(0);
         }
-        process.exit(0);
+      } else {
+        await sleep(2000);
       }
-      await sleep(2000);
     } else {
       await sleep(3000);
     }
